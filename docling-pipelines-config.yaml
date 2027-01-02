@@ -114,6 +114,21 @@ flow_definition_snapshot:
       base_dir: "./data"
       lock_timeout: 30.0
 
+resumption:
+  record_repository:
+    type: filesystem
+    config:
+      # Failure records. Supports filesystem (base_dir) or duckdb (database_path).
+      # Defaults to DOCPIPE_DATA_PATH (or ./data) when omitted.
+      base_dir: ./data
+  table_repository:
+    type: filesystem
+    # Node outputs are parquet files written through DataAccess, so only the filesystem type can read them; the type
+    # must match how node outputs are written. The root folder is the output folder defined by DataAccessUtils
+    # (DOCPIPE_DATA_PATH, or data_local_config.output_folder when a flow sets it), so base_dir must not be set here;
+    # creating the resumption service fails if it is.
+    config: {}
+
 # Secret provider configuration.
 # Enable Vault to allow flow configs to use vault:// references for secrets.
 # Credentials (VAULT_ROLE_ID, VAULT_SECRET_ID) must be set as environment variables.

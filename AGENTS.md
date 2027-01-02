@@ -49,6 +49,7 @@ Micro-batching default behavior: CLI, REST job runs, and `DocpipeFlowManager` de
 | `src/docpipe/core/adapters/` | LLM adapters: `HuggingFaceAdapter`, `LiteLLMAdapter`, `WatsonxAdapter`; factory: `llm_adapter_factory.py` |
 | `src/docpipe/core/ports/` | Port interfaces: `LLMInferencePort`, `LLMEmbeddingPort`, `TextDetectionPort` |
 | `src/docpipe/core/incremental_metadata/` | Tracks previously processed docs for incremental/delta runs |
+| `src/docpipe/core/orchestration/adapters/resumption_factory.py` | `ResumptionFactory` — builds the per-node `ResumptionService` (failed-document resumption); record/table repositories come from the `resumption` section of `docling-pipelines-config.yaml` and self-register via `@register_resumption_record_repository` / `@register_resumption_table_repository` |
 | `src/docpipe/core/lineage/` | Optional OpenLineage support (hexagonal): `domain/` (models, ports), `application/` (`LineageService`, `lineage_factory`), `adapters/` (`openlineage/` observer + publisher, `noop/`), `dataset_naming.py` (provider config to dataset namespace/name); disabled unless `DOCPIPE_LINEAGE_ENABLED=true` |
 | `src/docpipe/core/models/session_info.py` | `SessionInfo` — thread-local context: `job_id`, `job_run_id`; use `get_session_info()` / `set_session_info()` |
 | `src/docpipe/core/data_access/` | Wraps `data_processing.DataAccess` — parquet-based document table IO |

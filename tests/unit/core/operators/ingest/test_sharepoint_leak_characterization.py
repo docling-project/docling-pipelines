@@ -29,8 +29,10 @@ from docpipe.core.operators.ingest.adapters.outbound.sources.sharepoint.adapter 
 from docpipe.core.operators.ingest.adapters.outbound.sources.sharepoint.config import SharePointSourceConfig
 from docpipe.core.operators.ingest.ingest_source import IngestSourceOperator
 from docpipe.core.operators.storage.storage_output_operator import StorageOutputOperator
+from tests.unit.ingest_helpers import process_one
 
 CREDENTIAL_KEYS = ("client_id", "client_secret", "tenant_id")
+
 
 _ITEM = {
     "id": "item-001",
@@ -83,7 +85,7 @@ def _ingest_row(*, document: Any, tmp_path: Path) -> dict[str, Any]:
     """Run a domain document through the ingest operator's real row conversion."""
     operator = IngestSourceOperator({"provider": "filesystem", "provider_config": {"paths": [str(tmp_path)]}})
     langchain_doc = operator._domain_doc_to_langchain(document)
-    row = operator.process_document(langchain_doc, 0, operator.create_base_metadata(total_docs_count=1))
+    row = process_one(operator, langchain_doc, 0, operator.create_base_metadata(total_docs_count=1))
     assert row is not None
     return row
 

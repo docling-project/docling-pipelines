@@ -273,6 +273,8 @@ For every failed document the job keeps the failed node(s), the `job_run_id` and
 - A newer source `modified_time` invalidates the saved failure state, and the document is re-ingested fresh.
 - A node that receives input from more than one node (for example `merge`) cannot be resumed; its documents are re-ingested from the start.
 
+The failure-record and node-output repositories are configured in the `resumption` section of `docling-pipelines-config.yaml`; see [Failed Document Resumption Configuration](../guides/ADVANCED_CONFIGURATION.md#failed-document-resumption-configuration).
+
 **Example**:
 ```json
 {

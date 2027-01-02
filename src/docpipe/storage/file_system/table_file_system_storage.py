@@ -15,6 +15,7 @@ import pyarrow.compute as pc
 import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 
+from docpipe.core.orchestration.adapters.resumption_factory import register_resumption_table_repository
 from docpipe.storage.exceptions import StorageException, StorageValidationError
 from docpipe.storage.file_system.abstract_file_system_storage import AbstractFileSystemStorage
 from docpipe.storage.interfaces.table_storage_port import TableStoragePort
@@ -28,6 +29,7 @@ _QUOTED_NAME_RE = re.compile(r'"([^"]+)"')
 _BARE_NAME_RE = re.compile(r"\b[A-Za-z_]\w*\b")
 
 
+@register_resumption_table_repository
 class TableFileSystemStorage(AbstractFileSystemStorage, TableStoragePort):
     """
     Thread-safe singleton filesystem storage for PyArrow tables.
@@ -50,6 +52,7 @@ class TableFileSystemStorage(AbstractFileSystemStorage, TableStoragePort):
         rows = storage.execute_query(query='SELECT * FROM documents WHERE id IN (?, ?)', params=["a", "b"])
     """
 
+    STORE_BACKEND = "filesystem"
     DATA_FILE = "data.parquet"
 
     # Each subclass of AbstractFileSystemStorage has its own singleton registry

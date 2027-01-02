@@ -1021,6 +1021,12 @@ class AbstractOrchestrator(ABC):
             | operator_config_params
         )
 
+        from docpipe.core.orchestration.adapters.resumption_factory import create_resumption_service
+
+        resumption_service = create_resumption_service(config=config)
+        if resumption_service is not None:
+            config[DocpipeConstants.RESUMPTION_SERVICE] = resumption_service
+
         return self.create_executor_impl(
             name=operator_name,
             operator=op_def[OperatorConstants.Misc.OPERATOR],
@@ -1604,9 +1610,7 @@ class AbstractOrchestrator(ABC):
         if unresolved:
             service = create_resumption_service(config=global_config)
             if service is not None:
-                service.discard_all_for_ids(
-                    job_id=self.context_id or self.job_id or "", doc_ids=[e["doc_id"] for e in unresolved]
-                )
+                service.discard_all_for_ids(doc_ids=[e["doc_id"] for e in unresolved])
             self.logger.warning(
                 "%s deferred entries cannot be resumed in this flow; their documents will be re-ingested next run",
                 len(unresolved),

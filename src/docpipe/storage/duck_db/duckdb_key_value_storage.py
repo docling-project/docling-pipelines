@@ -4,6 +4,7 @@
 """DuckDB storage implementation for key-value records."""
 
 import json
+import re
 import threading
 from pathlib import Path
 from typing import Any, ClassVar
@@ -13,6 +14,7 @@ import duckdb
 from docpipe.core.job_management.adapters.config.flow_definition_snapshot_storage_factory import (
     register_flow_definition_snapshot_storage,
 )
+from docpipe.core.orchestration.adapters.resumption_factory import register_resumption_record_repository
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
 from docpipe.storage.exceptions import StorageValidationError
@@ -27,6 +29,7 @@ logger = get_logger(__name__)
 
 
 @register_flow_definition_snapshot_storage
+@register_resumption_record_repository
 class DuckDBKeyValueStorage(KeyValueStoragePort):
     """
     Thread-safe singleton DuckDB storage implementation for key-value records.
@@ -104,10 +107,10 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
         """Validate collection name for security."""
         if not collection:
             raise StorageValidationError(message="Collection name cannot be empty")
-        if not collection.replace("_", "").isalnum():
+        if not re.match(r"^[A-Za-z0-9_./-]+$", collection):
             raise StorageValidationError(
                 message=f"Invalid collection name: {collection}. "
-                "Must contain only alphanumeric characters and underscores."
+                "Must contain only alphanumeric characters, underscores, hyphens, dots, and forward slashes."
             )
 
     def _validate_key(self, *, key: str) -> None:
@@ -125,7 +128,7 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
         self._validate_collection(collection=collection)
 
         create_table_sql = f"""
-        CREATE TABLE IF NOT EXISTS {collection} (
+        CREATE TABLE IF NOT EXISTS "{collection}" (
             key VARCHAR PRIMARY KEY,
             data JSON NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -153,7 +156,7 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
 
             # Use INSERT OR REPLACE for upsert behavior
             insert_sql = f"""
-            INSERT OR REPLACE INTO {collection} (key, data, updated_at)
+            INSERT OR REPLACE INTO "{collection}" (key, data, updated_at)
             VALUES (?, ?, CURRENT_TIMESTAMP)
             """
 
@@ -178,7 +181,7 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
             return None
 
         try:
-            select_sql = f"SELECT data FROM {collection} WHERE key = ?"  # nosec B608 — collection name is an internal constant, not user-supplied input
+            select_sql = f'SELECT data FROM "{collection}" WHERE key = ?'  # nosec B608 — collection name is validated
 
             read_only = self.database_path != _IN_MEMORY_DB
             with self.connection_manager.get_connection(self.database_path, read_only=read_only) as conn:
@@ -202,13 +205,44 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
                 error_code=ErrorCode.STORAGE_ERROR,
             ) from e
 
+    def get_records(self, *, collection: str, keys: list[str]) -> dict[str, dict[str, Any]]:
+        """Retrieve multiple records by keys in a single query."""
+        if not keys or not self.collection_exists(collection=collection):
+            return {}
+
+        for key in keys:
+            self._validate_key(key=key)
+
+        try:
+            placeholders = ", ".join("?" for _ in keys)
+            select_sql = f'SELECT key, data FROM "{collection}" WHERE key IN ({placeholders})'  # nosec B608 — collection name is validated
+
+            read_only = self.database_path != _IN_MEMORY_DB
+            with self.connection_manager.get_connection(self.database_path, read_only=read_only) as conn:
+                rows = conn.execute(select_sql, list(keys)).fetchall()
+                result = {}
+                for row_key, row_data in rows:
+                    result[row_key] = json.loads(row_data)
+                return result
+
+        except json.JSONDecodeError as e:
+            raise DocpipeException(
+                f"Corrupted data in {collection}: {e}",
+                error_code=ErrorCode.STORAGE_ERROR,
+            ) from e
+        except duckdb.Error as e:
+            raise DocpipeException(
+                f"Failed to get records from {collection}: {e}",
+                error_code=ErrorCode.STORAGE_ERROR,
+            ) from e
+
     def list_records(self, *, collection: str, filters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """List all records in a collection."""
         if not self.collection_exists(collection=collection):
             return []
 
         try:
-            select_sql = f"SELECT data FROM {collection}"  # nosec B608 — collection name is an internal constant, not user-supplied input
+            select_sql = f'SELECT data FROM "{collection}"'  # nosec B608 — collection name is validated
 
             read_only = self.database_path != _IN_MEMORY_DB
             with self.connection_manager.get_connection(self.database_path, read_only=read_only) as conn:
@@ -238,7 +272,7 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
             return False
 
         try:
-            delete_sql = f"DELETE FROM {collection} WHERE key = ? RETURNING key"  # nosec B608 — collection name is an internal constant, not user-supplied input
+            delete_sql = f'DELETE FROM "{collection}" WHERE key = ? RETURNING key'  # nosec B608 — collection name is validated
 
             with self.connection_manager.get_connection(self.database_path) as conn:
                 # RETURNING lists the rows actually removed, so a key that was never
@@ -258,6 +292,8 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
 
     def collection_exists(self, *, collection: str) -> bool:
         """Check if a collection exists."""
+        if self.database_path != _IN_MEMORY_DB and not Path(self.database_path).exists():
+            return False
         try:
             check_sql = """
             SELECT COUNT(*) FROM information_schema.tables
@@ -278,7 +314,7 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
             return False
 
         try:
-            check_sql = f"SELECT COUNT(*) FROM {collection} WHERE key = ?"  # nosec B608 — collection name is an internal constant, not user-supplied input
+            check_sql = f'SELECT COUNT(*) FROM "{collection}" WHERE key = ?'  # nosec B608 — collection name is validated
 
             read_only = self.database_path != _IN_MEMORY_DB
             with self.connection_manager.get_connection(self.database_path, read_only=read_only) as conn:

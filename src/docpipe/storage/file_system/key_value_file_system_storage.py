@@ -1,12 +1,17 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Filesystem key-value storage implementation."""
 
 import json
+import os
 from pathlib import Path
 from typing import IO, Any, ClassVar
 
 from docpipe.core.job_management.adapters.config.flow_definition_snapshot_storage_factory import (
     register_flow_definition_snapshot_storage,
 )
+from docpipe.core.orchestration.adapters.resumption_factory import register_resumption_record_repository
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
 from docpipe.storage.exceptions import StorageValidationError
@@ -18,6 +23,7 @@ logger = get_logger(__name__)
 
 
 @register_flow_definition_snapshot_storage
+@register_resumption_record_repository
 class KeyValueFileSystemStorage(AbstractFileSystemStorage, KeyValueStoragePort):
     """
     Thread-safe singleton filesystem storage for JSON-serializable records.
@@ -120,6 +126,42 @@ class KeyValueFileSystemStorage(AbstractFileSystemStorage, KeyValueStoragePort):
         """Retrieve a record by key."""
         self._validate_key(key=key)
         return self.read_file(collection=collection, file_name=f"{key}.json")
+
+    def get_records(self, *, collection: str, keys: list[str]) -> dict[str, dict[str, Any]]:
+        """Retrieve multiple records by keys in a single directory scan."""
+        if not keys:
+            return {}
+
+        collection_dir = self._get_collection_dir(collection=collection)
+        wanted_files: dict[str, str] = {}
+        for key in keys:
+            self._validate_key(key=key)
+            wanted_files[f"{key}.json"] = key
+
+        result: dict[str, dict[str, Any]] = {}
+        try:
+            with os.scandir(collection_dir) as entries:
+                for entry in entries:
+                    matched_key = wanted_files.get(entry.name)
+                    if matched_key is None or not entry.is_file():
+                        continue
+                    try:
+                        with Path(entry.path).open(encoding="utf-8", newline="") as f:
+                            data = self.load_file_content(file=f)
+                        result[matched_key] = data
+                    except FileNotFoundError:
+                        continue
+        except FileNotFoundError:
+            return {}
+        except (StorageValidationError, DocpipeException):
+            raise
+        except Exception as e:
+            raise DocpipeException(
+                f"Failed to read records from {collection}: {e}",
+                error_code=ErrorCode.STORAGE_ERROR,
+            ) from e
+
+        return result
 
     def list_records(self, *, collection: str, filters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """List all records in a collection."""
