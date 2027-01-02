@@ -8,6 +8,7 @@ acquires a token or contacts Graph.
 """
 
 import asyncio
+import re
 from unittest.mock import patch
 
 import pytest
@@ -147,6 +148,22 @@ class TestFetchDocuments:
         ):
             asyncio.run(_collect(adapter.fetch_documents(_config())))
 
+    def test_other_graph_errors_are_wrapped_in_value_error(self):
+        """Any other error while listing is raised as ValueError naming SharePoint, chained to the original."""
+        loader = FakeGraphLoader(token_error=RuntimeError("tls handshake failed"))
+        adapter = SharePointSourceAdapter()
+
+        with (
+            patch.object(adapter, "_get_loader", return_value=loader),
+            pytest.raises(
+                ValueError, match=re.escape("Failed to fetch documents from SharePoint: tls handshake failed")
+            ) as exc_info,
+        ):
+            asyncio.run(_collect(adapter.fetch_documents(_config())))
+
+        assert isinstance(exc_info.value.__cause__, RuntimeError)
+        assert loader.listed_folders == []
+
 
 class TestTestConnection:
     """test_connection failure reporting."""
@@ -229,7 +246,7 @@ class TestResolveSharePointItemId:
         item_id, drive_id = adapter._resolve_sharepoint_item_id(
             file_path="httpdoc",
             document_library_id="lib-1",
-            loader=FakeGraphLoader(),
+            loader=FakeGraphLoader(),  # type: ignore[arg-type]
             token="tok",
         )
 

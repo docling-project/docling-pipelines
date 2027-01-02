@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for LineageUtils."""
 
 import uuid
@@ -613,6 +616,10 @@ class TestLineageUtils:
             ("google_drive", {"drive_id": "s", "folder_id": "f"}, ("googledrive://drive.google.com/s", "f")),
             ("dropbox", {"folder_path": "/r"}, ("dropbox://api.dropbox.com", "/r")),
             ("web", {"urls": ["https://e.com/a"]}, ("https://e.com", "/a")),
+            ("slack", {"channel_names": ["#general", "random"]}, ("slack://slack.com", "general,random")),
+            ("slack", {"channel_ids": ["C01"]}, ("slack://slack.com", "C01")),
+            ("slack", {"channel_names": ["#", None]}, ("slack://slack.com", "/")),
+            ("slack", {}, ("slack://slack.com", "/")),
             ("opensearch", {"host": "h", "port": 9201, "index_name": "i"}, ("opensearch://h:9201", "i")),
             ("milvus", {"host": "h", "database": "d", "collection_name": "c"}, ("milvus://h:19530", "d.c")),
             ("document_set", {"document_set_name": "s"}, ("docpipe://document_set", "s")),

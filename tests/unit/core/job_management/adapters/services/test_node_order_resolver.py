@@ -110,6 +110,12 @@ class TestNodeOrderResolverMapping:
         assert resolver.resolve(job_run_id=None, node_stats={"a": {}}) is None
         loader.assert_not_called()
 
+    def test_without_node_stats_the_full_snapshot_order_is_returned(self):
+        """node_stats=None returns every snapshot node in DAG order, including nodes that have not started."""
+        resolver = NodeOrderResolver(load_flow_definition=Mock(return_value=LINEAR_FLOW_DEF))
+
+        assert resolver.resolve(job_run_id=JOB_RUN_ID) == ["a", "b", "c"]
+
     def test_authoring_names_mapped_to_current_node_stats(self):
         """Authoring snapshots cache operator names and map them to node UUIDs on each call."""
         flow_def = {
