@@ -21,6 +21,7 @@ File Layout:
 
 import json
 import shutil
+from collections.abc import Callable
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -400,6 +401,83 @@ class JsonJobStatsStore(JobStatsStore):
                 operation="get_node_stats",
             ) from e
 
+    def get_node_stats_for_node(self, *, job_run_id: str, node_id: str) -> list[NodeStats]:
+        """
+        Retrieve node statistics records scoped to a single node.
+
+        Only files for this node are read: the non-batch file
+        ``<node_id>.json`` and batch files ``<node_id>_<batch_id>.json``.
+        Directory entries are listed to find them, but no other node's
+        files are opened or validated.
+
+        Args:
+            job_run_id: Job run identifier (globally unique)
+            node_id: Node identifier to scope the read to
+
+        Returns:
+            List of NodeStats records for that node
+
+        Raises:
+            JobStatsStoreReadException: If read operation fails
+        """
+
+        def _matches(filename: str) -> bool:
+            return filename == f"{node_id}.json" or filename.startswith(f"{node_id}_")
+
+        records = self._read_scoped_node_stats(
+            job_run_id=job_run_id, operation="get_node_stats_for_node", matcher=_matches
+        )
+        return [record for record in records if record.id == node_id]
+
+    def _read_scoped_node_stats(
+        self, *, job_run_id: str, operation: str, matcher: Callable[[str], bool]
+    ) -> list[NodeStats]:
+        """Read and validate only the node-stats files whose names match ``matcher``."""
+        if not self._get_job_dir(job_run_id=job_run_id).exists():
+            # Nothing to read or protect; do not create the run directory and lock files on a read.
+            return []
+
+        lock_path = self._get_node_stats_lock_path(job_run_id=job_run_id)
+
+        try:
+            with portalocker.Lock(
+                str(lock_path), flags=portalocker.LOCK_SH | portalocker.LOCK_NB, timeout=self._lock_timeout
+            ):
+                result: list[NodeStats] = []
+                node_stats_dir = self._get_node_stats_dir(job_run_id=job_run_id)
+
+                if not node_stats_dir.exists():
+                    return result
+
+                try:
+                    for json_file in sorted(node_stats_dir.glob("*.json")):
+                        if not matcher(json_file.name):
+                            continue
+                        data = self._read_json(path=json_file)
+                        if data:
+                            result.append(NodeStats(**data))
+
+                    logger.debug(
+                        "Retrieved %s scoped node stats records: job_run_id=%s, operation=%s",
+                        len(result),
+                        job_run_id,
+                        operation,
+                    )
+                    return result
+                except Exception as e:
+                    logger.error("Failed to read scoped node stats: %s", e)
+                    raise JobStatsStoreReadException(
+                        message=f"Failed to read scoped node stats: {e}",
+                        job_run_id=job_run_id,
+                        operation=operation,
+                    ) from e
+        except portalocker.exceptions.LockException as e:
+            raise JobStatsStoreReadException(
+                message=f"Failed to acquire lock for scoped node stats read: timeout={self._lock_timeout}s",
+                job_run_id=job_run_id,
+                operation=operation,
+            ) from e
+
     def get_batch_node_stats(self, *, job_run_id: str) -> dict[str, dict[str, NodeStats]]:
         """
         Retrieve batch-level node statistics for micro-batching with file-level locking.
@@ -460,17 +538,30 @@ class JsonJobStatsStore(JobStatsStore):
             ) from e
 
     def get_failed_docs_for_batch(self, *, job_run_id: str, batch_id: str) -> list[str]:
-        """Retrieve failed document IDs for all nodes in a single batch."""
+        """
+        Retrieve failed document IDs for all nodes in a single batch.
+
+        Only files for this batch (``<node_id>_<batch_id>.json``) are read,
+        honouring the port's "scoped to one batch" contract; other batches'
+        files are not opened.
+        """
         try:
-            all_records = self.get_node_stats(job_run_id=job_run_id)
+            suffix = f"_{batch_id}.json"
+            records = self._read_scoped_node_stats(
+                job_run_id=job_run_id,
+                operation="get_failed_docs_for_batch",
+                matcher=lambda filename: filename.endswith(suffix),
+            )
             failed_doc_ids: list[str] = []
-            for record in all_records:
+            for record in records:
                 if getattr(record, "batch_id", None) != batch_id:
                     continue
                 failed_docs = getattr(record, "failed_docs", None)
                 if failed_docs:
                     failed_doc_ids.extend(failed_docs)
             return failed_doc_ids
+        except JobStatsStoreReadException:
+            raise
         except Exception as e:
             raise JobStatsStoreReadException(
                 message=f"Failed to get failed docs for batch: {e}",

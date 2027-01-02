@@ -182,10 +182,7 @@ class FlowExecutionEventHandler(AbstractFlowExecutionEventHandler):
         if job_stats and self.job_log_path:
             self.job_stats_service.write_job_logs(job_stats=job_stats, job_log_path=self.job_log_path)
 
-        self._update_framework_status(
-            status=job_status.value,
-            job_run_stats=self._get_complete_job_stats(message=message),
-        )
+        self._notify_framework_status(status=job_status.value, message=message)
 
         logger.info("Job status is %s.", job_status.value, extra=self.common_log_arguments)
 
@@ -240,19 +237,15 @@ class FlowExecutionEventHandler(AbstractFlowExecutionEventHandler):
                 job_run_id=self.job_run_id, metadata=metadata, operator_category=operator_category.value
             )
 
-        self._update_framework_status(
-            status=ExecutionStatus.RUNNING.value,
-            job_run_stats=self._get_complete_job_stats(),
-        )
+        self._notify_framework_status(status=ExecutionStatus.RUNNING.value)
 
         log_elapsed_time(start_time=start_time, operator=operator)
 
         # Print operator summary if output formatter is available
         if self.execution_reporter and self.job_stats_service and self.job_run_id:
-            # Get the complete job stats to access node stats
-            job_stats = self.job_stats_service.get_job(
-                job_run_id=self.job_run_id, include_node_stats=True, include_batch_stats=True
-            )
+            # Only this node's stats are needed for the summary decision, so
+            # read them scoped to the node instead of scanning every node.
+            job_stats = self._get_job_stats_for_node(job_run_id=self.job_run_id, node_id=node_id)
             if job_stats and job_stats.node_stats and node_id in job_stats.node_stats:
                 node_stats = job_stats.node_stats[node_id]
 
@@ -357,9 +350,9 @@ class FlowExecutionEventHandler(AbstractFlowExecutionEventHandler):
             if job_stats and self.job_log_path:
                 self.job_stats_service.write_job_logs(job_stats=job_stats, job_log_path=self.job_log_path)
 
-        self._update_framework_status(
+        self._notify_framework_status(
             status=ExecutionStatus.FAILED.value,
-            job_run_stats=self._get_complete_job_stats(message=sanitize_exception(exc=e, config_key=node_name)),
+            message=sanitize_exception(exc=e, config_key=node_name),
         )
 
         logger.error(
@@ -436,6 +429,59 @@ class FlowExecutionEventHandler(AbstractFlowExecutionEventHandler):
 
     def after_batch_complete(self, *, global_config: dict[str, Any]) -> None:
         """Called once when a batch finishes. Does nothing by default."""
+
+    def _manager_consumes_node_stats(self) -> bool:
+        """Return whether the job run manager needs the aggregated node-stats payload."""
+        # Managers that do not subclass JobRunManager have no attribute; keep
+        # the legacy behaviour (build the payload) for them.
+        return bool(getattr(self.job_run_manager, "consumes_node_stats", True))
+
+    def _notify_framework_status(self, *, status: str, message: str | None = None) -> None:
+        """
+        Notify the job run manager, building the node-stats payload only when consumed.
+
+        Previously every call site evaluated ``_get_complete_job_stats()``
+        before ``_update_framework_status`` checked whether a manager even
+        existed, so CLI/library runs (no manager) paid a full node-stats
+        scan per node step and discarded it. Now: no manager means no scan
+        and no call; a manager that does not consume node stats receives
+        only the optional message; a consuming manager receives exactly the
+        payload it received before.
+        """
+        if not self.job_run_manager or not self.job_run_id:
+            return
+
+        if self._manager_consumes_node_stats():
+            job_run_stats = self._get_complete_job_stats(message=message)
+        else:
+            job_run_stats = {"message": message} if message else None
+        self._update_framework_status(status=status, job_run_stats=job_run_stats)
+
+    def _get_job_stats_for_node(self, *, job_run_id: str, node_id: str):
+        """Return job stats scoped to one node, falling back to a filtered full read."""
+        if not self.job_stats_service:
+            return None
+        scoped = getattr(self.job_stats_service, "get_job_for_node", None)
+        if callable(scoped):
+            return scoped(job_run_id=job_run_id, node_id=node_id)
+
+        # Duck-typed services without the scoped method (they do not
+        # subclass JobStatsService) keep the previous full-read behaviour.
+        job_stats = self.job_stats_service.get_job(
+            job_run_id=job_run_id, include_node_stats=True, include_batch_stats=True
+        )
+        if job_stats:
+            job_stats.node_stats = (
+                {node_id: job_stats.node_stats[node_id]}
+                if job_stats.node_stats and node_id in job_stats.node_stats
+                else {}
+            )
+            job_stats.batch_node_stats = (
+                {node_id: job_stats.batch_node_stats[node_id]}
+                if job_stats.batch_node_stats and node_id in job_stats.batch_node_stats
+                else {}
+            )
+        return job_stats
 
     def _get_complete_job_stats(self, *, message: str | None = None) -> dict[str, Any] | None:
         """Return complete job stats including node_stats for framework updates."""

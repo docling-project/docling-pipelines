@@ -178,24 +178,61 @@ class JobTrackerService(JobStatsService):
         if not job_stats:
             return None
 
-        # Add aggregated node stats if requested
-        if include_node_stats:
-            aggregated_node_stats: dict[str, NodeStats] = self.node_stats_aggregator.get_aggregated_node_stats(
+        # Add aggregated node stats if requested. When both views are
+        # requested, derive them from a single store scan instead of two
+        # full scans (aggregated + batch).
+        if include_node_stats and include_batch_stats:
+            aggregated_node_stats, batch_node_stats = self.node_stats_aggregator.get_aggregated_and_batch_node_stats(
                 job_id=job_stats.job_id, job_run_id=job_run_id
             )
             job_stats.node_stats = aggregated_node_stats
+            job_stats.batch_node_stats = batch_node_stats
+            return job_stats
+
+        if include_node_stats:
+            job_stats.node_stats = self.node_stats_aggregator.get_aggregated_node_stats(
+                job_id=job_stats.job_id, job_run_id=job_run_id
+            )
         else:
             job_stats.node_stats = {}
 
         # Add batch stats if requested
         if include_batch_stats:
-            batch_node_stats: dict[str, dict[str, NodeStats]] = self.node_stats_aggregator.get_batch_node_stats(
+            job_stats.batch_node_stats = self.node_stats_aggregator.get_batch_node_stats(
                 job_id=job_stats.job_id, job_run_id=job_run_id
             )
-            job_stats.batch_node_stats = batch_node_stats
         else:
             job_stats.batch_node_stats = {}
 
+        return job_stats
+
+    def get_job_for_node(self, *, job_run_id: str, node_id: str) -> JobStats | None:
+        """
+        Retrieve job statistics holding only one node's aggregated stats.
+
+        Reads only that node's records via the aggregator's scoped scan, so
+        per-step callers (CLI operator summary) avoid a full node-stats
+        scan. The returned ``node_stats``/``batch_node_stats`` are identical
+        to filtering :meth:`get_job` down to ``node_id``.
+
+        Args:
+            job_run_id: Job run identifier
+            node_id: Node identifier to scope the result to
+
+        Returns:
+            JobStats with only ``node_id`` populated, or None if not found
+        """
+        job_stats: JobStats | None = self.job_stats_store.get_job_stats(job_run_id)
+        if not job_stats:
+            return None
+
+        aggregated_node_stats, batch_node_stats = (
+            self.node_stats_aggregator.get_aggregated_and_batch_node_stats_for_node(
+                job_id=job_stats.job_id, job_run_id=job_run_id, node_id=node_id
+            )
+        )
+        job_stats.node_stats = aggregated_node_stats
+        job_stats.batch_node_stats = batch_node_stats
         return job_stats
 
     def get_failed_doc_ids_for_batch(self, *, job_run_id: str, batch_id: str) -> list[str]:

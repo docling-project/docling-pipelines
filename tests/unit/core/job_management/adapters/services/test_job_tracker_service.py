@@ -2136,8 +2136,7 @@ class TestGetJobRunLogs:
         job_stats = JobStats(job_id=JOB_ID, job_run_id=JOB_RUN_ID)
         mock_store.get_job_stats.return_value = job_stats
         # get_job() calls aggregator — return proper dict and empty batch stats
-        mock_aggregator.get_aggregated_node_stats.return_value = {"n1": node}
-        mock_aggregator.get_batch_node_stats.return_value = {}
+        mock_aggregator.get_aggregated_and_batch_node_stats.return_value = ({"n1": node}, {})
         result = job_tracker_service.get_job_run_logs(job_run_id=JOB_RUN_ID)
         assert len(result) > 0
 
@@ -2300,8 +2299,7 @@ class TestGetFormattedJobStats:
         }
         job_stats = JobStats(job_id=JOB_ID, job_run_id=JOB_RUN_ID, node_stats=node_stats)
         mock_store.get_job_stats.return_value = job_stats
-        mock_aggregator.get_aggregated_node_stats.return_value = node_stats
-        mock_aggregator.get_batch_node_stats.return_value = {}
+        mock_aggregator.get_aggregated_and_batch_node_stats.return_value = (node_stats, {})
 
         flow_def = {
             "dag": [
@@ -2330,8 +2328,7 @@ class TestGetFormattedJobStats:
         }
         job_stats = JobStats(job_id=JOB_ID, job_run_id=JOB_RUN_ID, node_stats=node_stats)
         mock_store.get_job_stats.return_value = job_stats
-        mock_aggregator.get_aggregated_node_stats.return_value = node_stats
-        mock_aggregator.get_batch_node_stats.return_value = {}
+        mock_aggregator.get_aggregated_and_batch_node_stats.return_value = (node_stats, {})
 
         with patch.object(job_tracker_service, "get_flow_definition", return_value=None):
             response = job_tracker_service.get_formatted_job_stats(job_run_id=JOB_RUN_ID)
@@ -2351,8 +2348,7 @@ class TestGetFormattedJobStats:
         }
         job_stats = JobStats(job_id=JOB_ID, job_run_id=JOB_RUN_ID, node_stats=node_stats)
         mock_store.get_job_stats.return_value = job_stats
-        mock_aggregator.get_aggregated_node_stats.return_value = node_stats
-        mock_aggregator.get_batch_node_stats.return_value = {}
+        mock_aggregator.get_aggregated_and_batch_node_stats.return_value = (node_stats, {})
 
         with patch.object(
             job_tracker_service, "get_flow_definition", side_effect=RuntimeError("Store connection failed")
@@ -2376,8 +2372,7 @@ class TestNodeOrderResolverWiring:
         }
         job_stats = JobStats(job_id=JOB_ID, job_run_id=JOB_RUN_ID, node_stats=node_stats, flow_name="my-flow")
         mock_store.get_job_stats.return_value = job_stats
-        mock_aggregator.get_aggregated_node_stats.return_value = node_stats
-        mock_aggregator.get_batch_node_stats.return_value = {}
+        mock_aggregator.get_aggregated_and_batch_node_stats.return_value = (node_stats, {})
         flow_def = {
             "dag": [
                 {"id": node_first, "output_edges": [{"node_id_ref": node_second}]},

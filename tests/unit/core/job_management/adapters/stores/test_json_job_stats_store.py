@@ -656,15 +656,22 @@ class TestGetFailedDocsForBatch:
 
         assert result == []
 
-    def test_raises_on_store_error(self, *, store):
-        """Raises JobStatsStoreReadException when the underlying query fails."""
+    def test_raises_on_store_error(self, *, store, sample_job_stats):
+        """Raises JobStatsStoreReadException when the underlying scoped read fails."""
         from unittest.mock import patch
 
         from docpipe.exceptions.docpipe_exceptions import JobStatsStoreReadException
 
-        with patch.object(store, "get_node_stats", side_effect=RuntimeError("io error")):
+        sample_job_stats.job_run_id = "run-fb-err"
+        store.store_job_stats(job_stats=sample_job_stats)
+        store.store_node_stats(
+            job_run_id="run-fb-err",
+            node_stats=NodeStats(id="node-e", name="n", node_status="Completed", batch_id="any", failed_docs=["d1"]),
+        )
+
+        with patch.object(store, "_read_json", side_effect=RuntimeError("io error")):
             with pytest.raises(JobStatsStoreReadException):
-                store.get_failed_docs_for_batch(job_run_id="any", batch_id="any")
+                store.get_failed_docs_for_batch(job_run_id="run-fb-err", batch_id="any")
 
 
 class TestWriteReadFailures:

@@ -112,6 +112,42 @@ class JobStatsService(ABC):
         """
         ...
 
+    def get_job_for_node(self, *, job_run_id: str, node_id: str) -> "JobStats | None":
+        """
+        Retrieve job statistics holding only one node's aggregated stats.
+
+        Default implementation keeps the existing behaviour of every
+        service: delegates to :meth:`get_job` with node and batch stats and
+        filters both mappings down to ``node_id``. Services backed by a
+        scoped store override this so callers that only need one node's
+        summary (for example the CLI operator summary) do not pay for a
+        full node-stats scan.
+
+        Args:
+            job_run_id: Job run identifier
+            node_id: Node identifier to scope the result to
+
+        Returns:
+            JobStats whose ``node_stats``/``batch_node_stats`` contain only
+            ``node_id``, or None if the job run is not found
+        """
+        job_stats = self.get_job(
+            job_run_id=job_run_id,
+            include_node_stats=True,
+            include_batch_stats=True,
+        )
+        if job_stats is None:
+            return None
+        job_stats.node_stats = (
+            {node_id: job_stats.node_stats[node_id]} if job_stats.node_stats and node_id in job_stats.node_stats else {}
+        )
+        job_stats.batch_node_stats = (
+            {node_id: job_stats.batch_node_stats[node_id]}
+            if job_stats.batch_node_stats and node_id in job_stats.batch_node_stats
+            else {}
+        )
+        return job_stats
+
     @abstractmethod
     def end_job(self, *, job_run_id: str, status: str, job_run_stats: dict[str, Any] | None = None) -> None:
         """
