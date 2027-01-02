@@ -7,10 +7,11 @@ Test script to verify the OperatorFactory refactoring for issue #5578.
 Tests frozenset-based operator loading and priority resolution.
 """
 
+import logging
 import os
 import sys
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -18,7 +19,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
 from docpipe.core.constants import DocpipeConstants, OrchestratorType
+from docpipe.core.operators import operator_registry
 from docpipe.core.orchestration.operator_factory import OperatorFactory, OperatorFactoryProvider
+from docpipe.core.orchestration.operator_loader.loader_service import CustomOperatorLoader
 
 
 def test_frozenset_loading():
@@ -294,7 +297,7 @@ class TestOperatorFactoryPriorityResolution:
             pass
 
         result = OperatorFactory.apply_priority_resolution(
-            new_operator=BadOperator,
+            new_operator=BadOperator,  # type: ignore[arg-type]  # deliberately not an operator
             operators_dict={},
             default_owner=DocpipeConstants.OWNER_DOCPIPE,
         )
@@ -307,7 +310,9 @@ class TestOperatorFactoryPriorityResolution:
 
         ops: dict = {}
         result = OperatorFactory.apply_priority_resolution(
-            new_operator=GoodOperator, operators_dict=ops, default_owner=DocpipeConstants.OWNER_DOCPIPE
+            new_operator=GoodOperator,  # type: ignore[arg-type]  # duck-typed stub operator
+            operators_dict=ops,
+            default_owner=DocpipeConstants.OWNER_DOCPIPE,
         )
         assert result is True
         assert "test_op" in ops
@@ -323,7 +328,9 @@ class TestOperatorFactoryPriorityResolution:
 
         ops = {"my_op": DocpipeOp}
         result = OperatorFactory.apply_priority_resolution(
-            new_operator=CustomOp, operators_dict=ops, default_owner=DocpipeConstants.OWNER_CUSTOM
+            new_operator=CustomOp,  # type: ignore[arg-type]  # duck-typed stub operator
+            operators_dict=ops,  # type: ignore[arg-type]  # duck-typed stub operators
+            default_owner=DocpipeConstants.OWNER_CUSTOM,
         )
         assert result is True
         assert ops["my_op"] is CustomOp
@@ -339,7 +346,9 @@ class TestOperatorFactoryPriorityResolution:
 
         ops = {"my_op": CustomOp}
         result = OperatorFactory.apply_priority_resolution(
-            new_operator=DocpipeOp, operators_dict=ops, default_owner=DocpipeConstants.OWNER_DOCPIPE
+            new_operator=DocpipeOp,  # type: ignore[arg-type]  # duck-typed stub operator
+            operators_dict=ops,  # type: ignore[arg-type]  # duck-typed stub operators
+            default_owner=DocpipeConstants.OWNER_DOCPIPE,
         )
         assert result is False
         assert ops["my_op"] is CustomOp
@@ -444,3 +453,105 @@ class TestEnableCustomOperatorsDefault:
             orchestrator=OrchestratorType.PYTHON, enable_custom_operators=False
         )
         assert first is second
+
+
+@pytest.fixture
+def isolated_providers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give the test its own empty external operator provider registry."""
+    monkeypatch.setattr(operator_registry, "_EXTERNAL_OPERATOR_PROVIDERS", [])
+
+
+@pytest.fixture
+def docpipe_caplog(caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch) -> pytest.LogCaptureFixture:
+    """caplog that also sees docpipe records when setup_logging() disabled their propagation."""
+    monkeypatch.setattr(logging.getLogger("docpipe"), "propagate", True)
+    caplog.set_level(logging.DEBUG, logger="docpipe")
+    return caplog
+
+
+class TestExternalProviderOperators:
+    """Operators from external providers are loaded unless their availability check rejects or breaks."""
+
+    @pytest.mark.usefixtures("isolated_providers")
+    def test_operator_without_availability_check_is_loaded(self):
+        """A provider class without is_available() is registered under its short_name."""
+
+        class PlainOperator:
+            short_name = "plain_external_op"
+            owner = DocpipeConstants.OWNER_DOCPIPE
+
+        operator_registry.register_operator_provider(lambda orchestrator=None: frozenset({PlainOperator}))
+
+        factory = OperatorFactory(orchestrator=OrchestratorType.PYTHON, enable_custom_operators=False)
+
+        assert factory.get_operator(operator_name="plain_external_op") is PlainOperator
+
+    @pytest.mark.usefixtures("isolated_providers")
+    def test_operator_whose_availability_check_raises_is_skipped(self, docpipe_caplog):
+        """An is_available() that raises skips that operator, logs the error and keeps the built-in operators."""
+
+        class BrokenOperator:
+            short_name = "broken_external_op"
+            owner = DocpipeConstants.OWNER_DOCPIPE
+
+            @staticmethod
+            def is_available() -> bool:
+                raise RuntimeError("probe failed")
+
+        operator_registry.register_operator_provider(lambda orchestrator=None: frozenset({BrokenOperator}))
+
+        factory = OperatorFactory(orchestrator=OrchestratorType.PYTHON, enable_custom_operators=False)
+
+        assert factory.get_operator(operator_name="broken_external_op") is None
+        assert factory.get_operator(operator_name="noop") is not None
+        errors = [r for r in docpipe_caplog.records if r.levelno == logging.ERROR]
+        assert any("BrokenOperator" in r.getMessage() and "probe failed" in r.getMessage() for r in errors)
+
+
+class TestCustomOperatorLoadFailure:
+    """A failing custom operator loader leaves the factory with the built-in operators only."""
+
+    @pytest.fixture(autouse=True)
+    def _no_env_packages(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.delenv("DOCPIPE_CUSTOM_OPERATORS", raising=False)
+
+    def test_constructor_survives_loader_failure(self, docpipe_caplog):
+        """The factory is created with the built-in operators and the failure is logged."""
+        with patch.object(CustomOperatorLoader, "from_paths", side_effect=RuntimeError("bad source")) as from_paths:
+            factory = OperatorFactory(
+                orchestrator=OrchestratorType.PYTHON, package_names=["/custom/ops"], enable_custom_operators=True
+            )
+
+        from_paths.assert_called_once_with(["/custom/ops"])
+        assert factory.get_operator(operator_name="noop") is not None
+        assert all(
+            getattr(op, DocpipeConstants.OWNER_ATTRIBUTE, None) != DocpipeConstants.OWNER_CUSTOM
+            for op in factory.operators.values()
+        )
+        assert any(
+            "Failed to load custom operators" in r.getMessage() and "bad source" in r.getMessage()
+            for r in docpipe_caplog.records
+        )
+
+    def test_refresh_drops_custom_operators_when_reload_fails(self):
+        """refresh_operators() removes the previously loaded custom operators and does not raise on failure."""
+
+        class CustomOp:
+            short_name = "my_custom_op"
+            owner = DocpipeConstants.OWNER_CUSTOM
+
+        loader = MagicMock(spec=CustomOperatorLoader)
+        loader.validate_and_load.return_value = {"my_custom_op": CustomOp}
+        with patch.object(CustomOperatorLoader, "from_paths", return_value=loader):
+            factory = OperatorFactory(
+                orchestrator=OrchestratorType.PYTHON, package_names=["/custom/ops"], enable_custom_operators=True
+            )
+        assert factory.get_operator(operator_name="my_custom_op") is CustomOp
+
+        loader.validate_and_load.side_effect = RuntimeError("source gone")
+        with patch.object(CustomOperatorLoader, "from_paths", return_value=loader):
+            factory.refresh_operators()
+
+        loader.validate_and_load.assert_called_with(builtin_operators=factory.operators, clear_cache=True)
+        assert factory.get_operator(operator_name="my_custom_op") is None
+        assert factory.get_operator(operator_name="noop") is not None

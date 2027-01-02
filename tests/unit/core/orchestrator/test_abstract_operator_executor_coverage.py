@@ -1,5 +1,9 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests covering missing lines in AbstractOperatorExecutor."""
 
+import threading
 from queue import Queue
 from typing import Any
 from unittest.mock import Mock, patch
@@ -244,3 +248,33 @@ class TestExecuteDeletedRowsBranch:
             executor.execute(data_access=None, deleted_rows_list=deleted_rows_list)
 
         assert deleted_rows_list.empty()
+
+
+class TestCreateDataAccessesParamCopy:
+    """Each output gets its own copy of the params; values that cannot be pickled are shared, not copied."""
+
+    def test_unpicklable_values_are_shared_and_others_copied(self):
+        """A lock is passed through as the same object while a nested dict is a fresh copy per output."""
+        lock = threading.Lock()
+        nested = {"key": "value"}
+        executor = PythonOperatorExecutor(
+            name="test_node",
+            operator="test_operator",
+            params={OperatorConstants.Columns.ID: "node_1", "client_lock": lock, "nested": nested},
+        )
+        output_access = Mock()
+        output_access.get_output_folder.return_value = "out"
+        tables = [pa.table({"id": ["a"]}), pa.table({"id": ["b"]})]
+
+        with patch("docpipe.core.orchestration.abstract_operator_executor.DataAccessFactory") as factory_cls:
+            factory_cls.return_value.create_data_access.return_value = output_access
+            accesses = executor.create_data_accesses(tables)
+
+        assert accesses == [output_access, output_access]
+        applied = [call.args[0] for call in factory_cls.return_value.apply_input_params.call_args_list]
+        assert [params["client_lock"] for params in applied] == [lock, lock]
+        assert all(params["client_lock"] is lock for params in applied)
+        assert all(params["nested"] == nested and params["nested"] is not nested for params in applied)
+        assert applied[0]["nested"] is not applied[1]["nested"]
+        saved = [call.args for call in output_access.save_table.call_args_list]
+        assert saved == [("out/output.parquet", tables[0]), ("out/output.parquet", tables[1])]
