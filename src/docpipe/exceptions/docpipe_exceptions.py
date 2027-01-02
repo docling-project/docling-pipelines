@@ -282,7 +282,7 @@ class AssetNotFoundException(DocpipeException):
     _ERROR_CODE_MAP: ClassVar[dict[str, ErrorCode]] = {
         "Flow": ErrorCode.FLOW_NOT_FOUND,
         "DocumentSet": ErrorCode.DOCUMENT_SET_NOT_FOUND,
-        # Add more as needed: "DocumentLibrary": ErrorCode.DOCUMENT_LIBRARY_NOT_FOUND,
+        "DocumentLibrary": ErrorCode.DOCUMENT_LIBRARY_NOT_FOUND,
     }
 
     def __init__(
@@ -318,7 +318,7 @@ class AssetAlreadyExistsException(DocpipeException):
     _ERROR_CODE_MAP: ClassVar[dict[str, ErrorCode]] = {
         "Flow": ErrorCode.FLOW_ALREADY_EXISTS,
         "DocumentSet": ErrorCode.DOCUMENT_SET_ALREADY_EXISTS,
-        # Add more as needed: "DocumentLibrary": ErrorCode.DOCUMENT_LIBRARY_ALREADY_EXISTS,
+        "DocumentLibrary": ErrorCode.DOCUMENT_LIBRARY_ALREADY_EXISTS,
     }
 
     def __init__(

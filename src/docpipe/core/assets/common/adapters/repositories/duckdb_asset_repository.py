@@ -204,6 +204,7 @@ class DuckDBAssetRepository[T: Asset](AssetRepository[T]):
 
         Raises:
             AssetNotFoundException: If the asset does not exist
+            AssetAlreadyExistsException: If another asset already uses the name
             AssetInvalidDataException: If the update would violate constraints
             DocpipeException: If the repository is not accessible
         """
@@ -228,8 +229,10 @@ class DuckDBAssetRepository[T: Asset](AssetRepository[T]):
             for record in all_records:
                 record_id = record.get("asset_id")
                 if record.get("name") == asset.name and record_id != asset.asset_id:
-                    raise AssetInvalidDataException(
-                        f"Update would violate constraints: name '{asset.name}' already exists"
+                    raise AssetAlreadyExistsException(
+                        f"{self._asset_type.__name__} with name '{asset.name}' already exists",
+                        asset_name=asset.name,
+                        asset_type=self._asset_type.__name__,
                     )
 
             # Update timestamp
@@ -242,7 +245,7 @@ class DuckDBAssetRepository[T: Asset](AssetRepository[T]):
             logger.info("Updated %s: %s", self._asset_type.__name__, asset.asset_id)
             return asset
 
-        except (AssetNotFoundException, AssetInvalidDataException):
+        except (AssetNotFoundException, AssetAlreadyExistsException, AssetInvalidDataException):
             raise
         except Exception as e:
             raise DocpipeException(

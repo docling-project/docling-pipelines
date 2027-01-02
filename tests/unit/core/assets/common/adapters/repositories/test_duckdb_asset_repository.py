@@ -12,6 +12,7 @@ import pytest
 from docpipe.core.assets.common.adapters.repositories.duckdb_asset_repository import DuckDBAssetRepository
 from docpipe.core.assets.document_sets.domain.models.document_set import DocumentSet
 from docpipe.exceptions.docpipe_exceptions import (
+    AssetAlreadyExistsException,
     AssetInvalidDataException,
     DocpipeException,
 )
@@ -48,8 +49,10 @@ class TestUpdateConstraints:
         beta = repo.save(asset=DocumentSet(asset_id="b", name="Beta"))
         beta.name = "Alpha"
 
-        with pytest.raises(AssetInvalidDataException, match="name 'Alpha' already exists"):
+        with pytest.raises(AssetAlreadyExistsException, match="name 'Alpha' already exists") as exc_info:
             repo.update(asset=beta)
+
+        assert exc_info.value.status_code == 409
 
         stored = repo.find_by_id(asset_id="b")
         assert stored is not None

@@ -13,7 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from docpipe.api.dependencies import get_document_library_service, get_document_set_service
+from docpipe.api.dependencies import get_document_library_repository, get_document_set_service
 from docpipe.api.middleware.error_handler import (
     docpipe_exception_handler,
     generic_exception_handler,
@@ -22,9 +22,6 @@ from docpipe.api.middleware.error_handler import (
 )
 from docpipe.api.routes.document_libraries import document_libraries_router
 from docpipe.core.assets.common.adapters.repositories.duckdb_asset_repository import DuckDBAssetRepository
-from docpipe.core.assets.document_libraries.application.services.document_library_service import (
-    DocumentLibraryService,
-)
 from docpipe.core.assets.document_libraries.domain.models.document_library import DocumentLibrary
 from docpipe.core.assets.document_sets.domain.models.document_set import DocumentSet
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
@@ -46,16 +43,18 @@ class FakeDocumentSetService:
     def get_document_set(self, *, document_set_id: str) -> DocumentSet:
         return self._by_id[document_set_id]
 
+    def exists(self, *, asset_id: str) -> bool:
+        return asset_id in self._by_id
+
 
 @pytest.fixture
-def library_service(tmp_path: Path) -> DocumentLibraryService:
+def library_repository(tmp_path: Path) -> DuckDBAssetRepository:
     database_path = str(tmp_path / "libraries.duckdb")
-    repository = DuckDBAssetRepository(
+    return DuckDBAssetRepository(
         asset_type=DocumentLibrary,
         key_value_storage=DuckDBKeyValueStorage(database_path=database_path),
         database_path=database_path,
     )
-    return DocumentLibraryService(repository=repository)
 
 
 @pytest.fixture
@@ -76,14 +75,16 @@ def document_set_service() -> FakeDocumentSetService:
 
 
 @pytest.fixture
-def client(library_service: DocumentLibraryService, document_set_service: FakeDocumentSetService) -> TestClient:
+def client(library_repository: DuckDBAssetRepository, document_set_service: FakeDocumentSetService) -> TestClient:
+    # Override the repository and document-set service only, so the production
+    # get_document_library_service() wiring under test resolves through FastAPI.
     app = FastAPI()
     app.include_router(document_libraries_router)
     app.add_exception_handler(DocpipeException, docpipe_exception_handler)
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
     app.add_exception_handler(Exception, generic_exception_handler)
-    app.dependency_overrides[get_document_library_service] = lambda: library_service
+    app.dependency_overrides[get_document_library_repository] = lambda: library_repository
     app.dependency_overrides[get_document_set_service] = lambda: document_set_service
     return TestClient(app, raise_server_exceptions=False)
 
@@ -150,6 +151,26 @@ class TestList:
     def test_out_of_range_pagination_returns_400(self, client: TestClient, params: dict) -> None:
         assert client.get(_BASE, params=params).status_code == 400
 
+    def test_name_filter_returns_only_matching_libraries(self, client: TestClient) -> None:
+        _create(client)  # Research Papers
+        _create(client, name="Finance")
+
+        response = client.get(_BASE, params={"name": "Research"})
+
+        assert response.status_code == 200
+        assert [lib["name"] for lib in response.json()] == ["Research Papers"]
+
+    def test_name_filter_is_case_insensitive_and_applied_before_pagination(self, client: TestClient) -> None:
+        _create(client, name="Alpha")
+        _create(client, name="Research Alpha")
+        _create(client, name="Research Beta")
+
+        filtered = [lib["name"] for lib in client.get(_BASE, params={"name": "research"}).json()]
+        page = [lib["name"] for lib in client.get(_BASE, params={"name": "research", "limit": 1, "offset": 1}).json()]
+
+        assert sorted(filtered) == ["Research Alpha", "Research Beta"]
+        assert page == filtered[1:2]
+
 
 class TestUpdate:
     """PATCH /document-libraries/{library_id}."""
@@ -182,6 +203,14 @@ class TestUpdate:
     def test_patch_unknown_library_returns_404(self, client: TestClient) -> None:
         assert client.patch(f"{_BASE}/{_UNKNOWN}", json={"tags": ["x"]}).status_code == 404
 
+    def test_patch_name_conflict_returns_409(self, client: TestClient) -> None:
+        _create(client)  # Research Papers
+        finance = _create(client, name="Finance")
+
+        response = client.patch(f"{_BASE}/{finance['library_id']}", json={"name": "Research Papers"})
+
+        assert response.status_code == 409
+
 
 class TestDocumentSets:
     """Bulk add, list and remove of document set associations."""
@@ -205,6 +234,7 @@ class TestDocumentSets:
             "tags": ["legal"],
         }
         assert contracts["documents"]["count"] == 12
+        assert contracts["documents"]["size"] == 4096
         assert (drafts["id"], drafts["name"], drafts["documents"], drafts["tags"]) == (_SET_2, "Drafts", None, [])
         assert [d["id"] for d in remaining.json()["document_sets"]] == [_SET_1]
         assert client.get(f"{_BASE}/{library_id}").json()["document_set_ids"] == [_SET_1]
@@ -214,6 +244,20 @@ class TestDocumentSets:
         client.put(f"{_BASE}/{library_id}/document-sets", params={"document_sets_ids": _SET_1})
 
         response = client.put(f"{_BASE}/{library_id}/document-sets", params={"document_sets_ids": _SET_1})
+
+        assert response.status_code == 400
+
+    def test_adding_unknown_document_set_returns_404(self, client: TestClient) -> None:
+        library_id = _create(client)["library_id"]
+
+        response = client.put(f"{_BASE}/{library_id}/document-sets", params={"document_sets_ids": _UNKNOWN})
+
+        assert response.status_code == 404
+
+    def test_removing_document_set_not_in_library_returns_400(self, client: TestClient) -> None:
+        library_id = _create(client)["library_id"]
+
+        response = client.request("DELETE", f"{_BASE}/{library_id}/document-sets", params={"document_sets_ids": _SET_1})
 
         assert response.status_code == 400
 
@@ -237,3 +281,7 @@ def test_delete_removes_library_but_not_document_sets(
     assert response.status_code == 204
     assert client.get(f"{_BASE}/{library_id}").status_code == 404
     assert document_set_service.get_document_set(document_set_id=_SET_1).name == "Contracts"
+
+
+def test_delete_unknown_library_returns_404(client: TestClient) -> None:
+    assert client.delete(f"{_BASE}/{_UNKNOWN}").status_code == 404

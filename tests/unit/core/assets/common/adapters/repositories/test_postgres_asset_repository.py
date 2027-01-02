@@ -361,8 +361,9 @@ class TestUpdate:
 
     def test_update_name_taken_by_other(self, repo, connection):
         connection.execute.side_effect = [_result(first=("id",)), _result(scalar=True)]
-        with pytest.raises(AssetInvalidDataException, match="already exists"):
+        with pytest.raises(AssetAlreadyExistsException, match="already exists") as exc_info:
             repo.update(asset=DocumentSet(name="alpha"))
+        assert exc_info.value.status_code == 409
 
     def test_update_success_writes_row(self, repo, connection):
         connection.execute.side_effect = [_result(first=("id",)), _result(scalar=False), _result()]
@@ -377,9 +378,9 @@ class TestUpdate:
         assert sql.startswith("UPDATE docpipe_assets.asset_records SET name=")
         assert statement.compile().params["asset_created_at"] == asset.created_at
 
-    def test_update_unique_violation_race_maps_to_invalid_data(self, repo, connection):
+    def test_update_unique_violation_race_maps_to_already_exists(self, repo, connection):
         connection.execute.side_effect = [_result(first=("id",)), _result(scalar=False), _unique_violation()]
-        with pytest.raises(AssetInvalidDataException, match="already exists"):
+        with pytest.raises(AssetAlreadyExistsException, match="already exists"):
             repo.update(asset=DocumentSet(name="alpha"))
 
     def test_update_other_integrity_error_is_internal_error(self, repo, connection):

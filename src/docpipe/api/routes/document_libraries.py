@@ -55,6 +55,8 @@ from docpipe.core.assets.document_libraries.application.services.document_librar
 from docpipe.core.assets.document_sets.application.services.document_set_service import (
     DocumentSetService,
 )
+from docpipe.exceptions.docpipe_exceptions import DocpipeException
+from docpipe.exceptions.error_codes import ErrorCode
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -384,6 +386,7 @@ def list_libraries(
     libraries = service.list_libraries(
         limit=limit,
         offset=offset,
+        name=filters.get("name"),
     )
 
     # Convert to response DTOs
@@ -554,7 +557,13 @@ def delete_library(
     logger.info("Deleting library: %s", library_id)
 
     # Delete library via service
-    service.delete_library(library_id=library_id)
+    deleted = service.delete_library(library_id=library_id)
+    if not deleted:
+        raise DocpipeException(
+            f"Library {library_id} not found",
+            status_code=404,
+            error_code=ErrorCode.DOCUMENT_LIBRARY_NOT_FOUND,
+        )
 
     logger.info("Library deleted successfully: %s", library_id)
 
@@ -799,7 +808,7 @@ def list_document_sets(
             "description": doc_set.description,
             "container_id": doc_set.metadata.get("container_id") if doc_set.metadata else None,
             "container_type": doc_set.metadata.get("container_type") if doc_set.metadata else None,
-            "documents": {"count": doc_set.total_documents, "size_bytes": doc_set.total_size_bytes}
+            "documents": {"count": doc_set.total_documents, "size": doc_set.total_size_bytes}
             if doc_set.total_documents > 0
             else None,
             "tags": doc_set.metadata.get("tags", []) if doc_set.metadata else [],

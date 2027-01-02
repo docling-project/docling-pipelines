@@ -431,7 +431,7 @@ class TestDocumentLibraryServiceBulkOperations:
     def test_bulk_remove_missing_raises_domain_error_unwrapped(
         self, mock_document_library_service, mock_document_library_repository, sample_library_with_id
     ):
-        """A document set not in the library surfaces the domain's 404 error as-is and nothing is persisted."""
+        """A document set not in the library surfaces the domain's 400 error as-is and nothing is persisted."""
         mock_document_library_repository.find_by_id.return_value = sample_library_with_id
 
         with pytest.raises(DocpipeException, match=re.escape("Document set set-9 not found in library")) as exc_info:
@@ -439,8 +439,8 @@ class TestDocumentLibraryServiceBulkOperations:
                 library_id=sample_library_with_id.library_id, document_set_ids=["set-1", "set-9"]
             )
 
-        assert exc_info.value.status_code == 404
-        assert exc_info.value.error_code == ErrorCode.DOCUMENT_SET_NOT_FOUND
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.error_code == ErrorCode.DOCUMENT_LIBRARY_INVALID_DATA
         mock_document_library_repository.update.assert_not_called()
 
     @pytest.mark.parametrize(
@@ -455,8 +455,8 @@ class TestDocumentLibraryServiceBulkOperations:
             (
                 "remove_document_sets_bulk",
                 "Bulk remove failed at document_set_id=set-b. Successfully validated 1 before failure.",
-                404,
-                ErrorCode.DOCUMENT_SET_NOT_FOUND,
+                400,
+                ErrorCode.DOCUMENT_LIBRARY_INVALID_DATA,
             ),
         ],
         ids=["add", "remove"],

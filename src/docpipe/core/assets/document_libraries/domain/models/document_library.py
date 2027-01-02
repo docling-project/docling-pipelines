@@ -444,8 +444,8 @@ class DocumentLibrary(Asset):
         if document_set_id not in self.document_set_ids:
             raise DocpipeException(
                 f"Document set {document_set_id} not found in library",
-                status_code=404,
-                error_code=ErrorCode.DOCUMENT_SET_NOT_FOUND,
+                status_code=400,
+                error_code=ErrorCode.DOCUMENT_LIBRARY_INVALID_DATA,
             )
 
         self.document_set_ids.remove(document_set_id)

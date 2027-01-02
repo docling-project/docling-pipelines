@@ -265,16 +265,19 @@ def get_document_library_repository() -> AssetRepository[DocumentLibrary]:
 
 def get_document_library_service(
     repository: AssetRepository[DocumentLibrary] = Depends(get_document_library_repository),  # noqa: B008
+    document_set_service: DocumentSetService = Depends(get_document_set_service),  # noqa: B008
 ) -> DocumentLibraryService:
     """Dependency provider for document library service.
 
     Args:
         repository: Injected repository instance
+        document_set_service: Injected document set service, used to reject
+            unknown document set IDs when adding sets to a library
 
     Returns:
-        DocumentLibraryService: Service instance with injected repository
+        DocumentLibraryService: Service instance with injected dependencies
     """
-    return DocumentLibraryService(repository=repository)
+    return DocumentLibraryService(repository=repository, document_set_service=document_set_service)
 
 
 def get_custom_operator_service() -> CustomOperatorService:
