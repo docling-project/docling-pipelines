@@ -65,6 +65,21 @@ When a vector store recorded by several flows has different embedding `model_id`
 - **WHEN** two flows write the same index with the same model and dimension
 - **THEN** no conflict is reported
 
+### Requirement: Unknown embedding values are not conflicts
+The resolver SHALL compare a `model_id` or `dimension_size` only when both occurrences hold a value. A null value, or an occurrence with no embedding, SHALL NOT produce a conflict.
+
+#### Scenario: Dimension recorded by one flow only
+- **WHEN** two flows write the same index with the same model, one with dimension 768 and one with a null dimension
+- **THEN** no conflict is reported and the newest occurrence is returned unchanged
+
+#### Scenario: Newest value unknown and older values differ
+- **WHEN** three flows write the same index, the newest with a null dimension and the others with 768 and 1024
+- **THEN** one `embedding_dimension` conflict is reported
+
+#### Scenario: Embedding recorded by one flow only
+- **WHEN** two flows write the same index and only one of them records an embedding
+- **THEN** no conflict is reported
+
 ### Requirement: Vector store is paired with its embedding model
 For each `vectordb` entry the resolver SHALL select an `embeddings` entry of the same run. When the entry's `feature_mappings` is non-empty, it SHALL take the first embeddings entry whose `feature` equals the `feature_name` of a mapping item. Otherwise it SHALL take the last `embeddings` entry that precedes the `vectordb` entry in the run's operator order. A store with no embeddings entry SHALL be returned with a null embedding.
 
@@ -142,6 +157,20 @@ The resolver SHALL return the card's `purpose`, `summary`, and `language` unchan
 #### Scenario: Hints available
 - **WHEN** the card has a `purpose` and a `summary`
 - **THEN** the derivative carries both
+
+### Requirement: Timestamp is never newer than the card
+Each derivative SHALL carry the document set's `updated_at`. That value SHALL NOT be newer than the card the derivative was resolved from, so a consumer that caches by `updated_at` cannot keep an old card under a new timestamp.
+
+#### Scenario: Card written during resolution
+- **WHEN** a run is recorded on the card while the derivatives are being resolved
+- **THEN** the derivative does not combine the earlier card with the later `updated_at`
+
+### Requirement: Deleted document sets are omitted from a library
+`list_for_library` SHALL omit an associated document set that no longer exists and SHALL return the derivatives of the others in library order. Any other error SHALL be raised.
+
+#### Scenario: One associated set was deleted
+- **WHEN** a library lists three document sets and the second one was deleted
+- **THEN** the derivatives of the first and third are returned, in that order, and no error is raised
 
 ### Requirement: Derivative resolver port
 The domain SHALL define `DerivativeResolverPort` with `list_for_library(*, library_id)` and `get_for_document_set(*, document_set_id)`. The library call SHALL return the derivatives of the library's document sets in the library's `document_set_ids` order. Consumers MUST depend on the port and MUST NOT depend on the data card service, document set repositories, or adapters. The port SHALL NOT be exposed over REST by this capability.
