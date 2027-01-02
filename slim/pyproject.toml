@@ -21,7 +21,7 @@ dependencies = [
     "box-sdk-gen==1.17.0",
     "cryptography==50.0.2",
     "data-prep-toolkit-transforms==1.1.8",
-    "datatrove==0.10.1",
+    "datatrove==0.11.0",
     "datefinder==1.0.0",
     "defusedxml==0.7.1",
     "dropbox==12.2.5",
