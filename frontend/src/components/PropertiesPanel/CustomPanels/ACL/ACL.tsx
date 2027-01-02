@@ -15,6 +15,8 @@ import { ACL_ATTR as ATTR } from './constants';
 import { messages } from './ACL.messages';
 import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
+import { ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface ACLPanelBodyProps {
@@ -23,6 +25,7 @@ interface ACLPanelBodyProps {
 
 export function ACLPanelBody({ controller }: ACLPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
 
   // ── Operator attribute metadata from Redux ──
   const operatorMetadata = useAppSelector(selectOperatorMetadata);
@@ -61,9 +64,11 @@ export function ACLPanelBody({ controller }: ACLPanelBodyProps): React.JSX.Eleme
           labelText={intl.formatMessage(messages.providerConfig)}
           storedValue={providerConfigStored}
           placeholder='{"resolve_inheritance": true, "expand_groups": true}'
+          readOnly={readOnly}
           invalid={providerConfigValidation.isInvalid}
           invalidText={providerConfigValidation.errorMessage}
           onChange={(value) => {
+            if (readOnly) { return; }
             controller.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, value);
           }}
         />
@@ -80,17 +85,25 @@ export function ACLPanelBody({ controller }: ACLPanelBodyProps): React.JSX.Eleme
             {intl.formatMessage(messages.failOnError)}
           </RequiredParamTooltip>
         </div>
-        <Toggle
-          id="fail_on_error"
-          labelText={intl.formatMessage(messages.failOnError)}
-          hideLabel
-          labelA={intl.formatMessage(messages.off)}
-          labelB={intl.formatMessage(messages.on)}
-          toggled={failOnError}
-          onToggle={(checked: boolean) => {
-            controller.updatePropertyValue({ name: ATTR.FAIL_ON_ERROR }, checked);
-          }}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue
+            id="fail_on_error"
+            value={failOnError ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+          />
+        ) : (
+          <Toggle
+            id="fail_on_error"
+            labelText={intl.formatMessage(messages.failOnError)}
+            hideLabel
+            labelA={intl.formatMessage(messages.off)}
+            labelB={intl.formatMessage(messages.on)}
+            toggled={failOnError}
+            onToggle={(checked: boolean) => {
+              if (readOnly) { return; }
+              controller.updatePropertyValue({ name: ATTR.FAIL_ON_ERROR }, checked);
+            }}
+          />
+        )}
       </div>
     </div>
   );

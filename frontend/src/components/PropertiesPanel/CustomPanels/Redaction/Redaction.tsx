@@ -27,6 +27,8 @@ import { REDACTION_ATTRIBUTE as ATTR } from './constants';
 import { messages } from './Redaction.messages';
 
 const REDACTION_REGEX_EXAMPLE = '\\b\\d{3}-\\d{2}-\\d{4}\\b';
+import { ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface RedactionPanelBodyProps {
@@ -35,6 +37,7 @@ interface RedactionPanelBodyProps {
 
 export function RedactionPanelBody({ controller }: RedactionPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
   // ── Read operator attribute metadata from Redux ──
   const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.REDACTION]?.attributes ?? {};
@@ -68,18 +71,23 @@ export function RedactionPanelBody({ controller }: RedactionPanelBodyProps): Rea
             {intl.formatMessage(messages.redactionRegex)}
           </RequiredParamTooltip>
         </div>
-        <TextInput
-          id="redaction_regex"
-          labelText={intl.formatMessage(messages.redactionRegex)}
-          hideLabel
-          placeholder={intl.formatMessage(messages.redactionRegexPlaceholder, { pattern: REDACTION_REGEX_EXAMPLE })}
-          value={redactionRegex}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            controller.updatePropertyValue({ name: ATTR.REDACTION_REGEX }, e.target.value);
-          }}
-          invalid={redactionRegexValidation.isInvalid}
-          invalidText={redactionRegexValidation.errorMessage}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="redaction_regex" value={redactionRegex} />
+        ) : (
+          <TextInput
+            id="redaction_regex"
+            labelText={intl.formatMessage(messages.redactionRegex)}
+            hideLabel
+            placeholder={intl.formatMessage(messages.redactionRegexPlaceholder, { pattern: REDACTION_REGEX_EXAMPLE })}
+            value={redactionRegex}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+              if (readOnly) { return; }
+              controller.updatePropertyValue({ name: ATTR.REDACTION_REGEX }, e.target.value);
+            }}
+            invalid={redactionRegexValidation.isInvalid}
+            invalidText={redactionRegexValidation.errorMessage}
+          />
+        )}
       </div>
 
       {/* ── Masking character ───────────────────────────────────────────── */}
@@ -94,19 +102,24 @@ export function RedactionPanelBody({ controller }: RedactionPanelBodyProps): Rea
             {intl.formatMessage(messages.maskingCharacter)}
           </RequiredParamTooltip>
         </div>
-        <TextInput
-          id="redaction_masking_character"
-          labelText={intl.formatMessage(messages.maskingCharacter)}
-          hideLabel
-          placeholder="*"
-          maxLength={1}
-          value={maskingCharacter}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            controller.updatePropertyValue({ name: ATTR.REDACTION_MASKING_CHARACTER }, e.target.value);
-          }}
-          invalid={maskingCharacterValidation.isInvalid}
-          invalidText={maskingCharacterValidation.errorMessage}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="redaction_masking_character" value={maskingCharacter} />
+        ) : (
+          <TextInput
+            id="redaction_masking_character"
+            labelText={intl.formatMessage(messages.maskingCharacter)}
+            hideLabel
+            placeholder="*"
+            maxLength={1}
+            value={maskingCharacter}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+              if (readOnly) { return; }
+              controller.updatePropertyValue({ name: ATTR.REDACTION_MASKING_CHARACTER }, e.target.value);
+            }}
+            invalid={maskingCharacterValidation.isInvalid}
+            invalidText={maskingCharacterValidation.errorMessage}
+          />
+        )}
       </div>
 
     </div>

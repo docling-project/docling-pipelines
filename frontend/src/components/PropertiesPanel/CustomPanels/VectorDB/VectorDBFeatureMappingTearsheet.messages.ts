@@ -9,6 +9,10 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.addTitle',
     defaultMessage: 'Add feature mappings',
   },
+  viewTitle: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.viewTitle',
+    defaultMessage: 'View feature mappings',
+  },
   description: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.description',
     defaultMessage: 'Configure the target {resource_label} and map pipeline features to its columns',
@@ -20,6 +24,10 @@ export const messages = defineMessages({
   cancel: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.cancel',
     defaultMessage: 'Cancel',
+  },
+  close: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.close',
+    defaultMessage: 'Close',
   },
   errorTitle: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.errorTitle',

@@ -25,7 +25,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useIntl } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
-import { ProviderFieldsForm } from '../shared';
+import { ProviderFieldsForm, ReadOnlyFieldValue } from '../shared';
 import {
   Accordion,
   AccordionItem,
@@ -46,6 +46,7 @@ import { getDocumentClasses } from '@/services/api';
 import { NodeOperator } from '@/constants/operators';
 import { DOCUMENT_CLASSIFIER_ATTRIBUTE as ATTR } from './constants';
 import { messages } from './DocumentClassifier.messages';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
 
@@ -69,6 +70,7 @@ export function DocumentClassifierPanelBody({
   controller,
 }: DocumentClassifierPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
 
   // ── Document classes fetched from API ────────────────────────────────
   const [documentClassItems, setDocumentClassItems] = useState<DocumentClassItem[]>([]);
@@ -200,23 +202,28 @@ export function DocumentClassifierPanelBody({
             {intl.formatMessage(messages.provider)}
           </RequiredParamTooltip>
         </div>
-        <Dropdown
-          id="provider"
-          titleText={intl.formatMessage(messages.provider)}
-          hideLabel
-          label={intl.formatMessage(messages.selectProvider)}
-          items={providerItems}
-          selectedItem={provider}
-          onChange={({ selectedItem }: { selectedItem: string | null }) => {
-            if (selectedItem) {
-              controller?.updatePropertyValue({ name: ATTR.PROVIDER }, selectedItem);
-              controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, null);
-              setProviderFieldValues({});
-            }
-          }}
-          invalid={providerValidation.isInvalid}
-          invalidText={providerValidation.errorMessage}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="provider" value={provider} />
+        ) : (
+          <Dropdown
+            id="provider"
+            titleText={intl.formatMessage(messages.provider)}
+            hideLabel
+            label={intl.formatMessage(messages.selectProvider)}
+            items={providerItems}
+            selectedItem={provider}
+            onChange={({ selectedItem }: { selectedItem: string | null }) => {
+              if (readOnly) { return; }
+              if (selectedItem) {
+                controller?.updatePropertyValue({ name: ATTR.PROVIDER }, selectedItem);
+                controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, null);
+                setProviderFieldValues({});
+              }
+            }}
+            invalid={providerValidation.isInvalid}
+            invalidText={providerValidation.errorMessage}
+          />
+        )}
       </div>
 
       <Accordion align="start">
@@ -236,7 +243,9 @@ export function DocumentClassifierPanelBody({
                   <ProviderFieldsForm
                     properties={providerSchemas[provider].properties}
                     values={providerFieldValues}
+                    readOnly={readOnly}
                     onChange={(fieldKey, value) => {
+                      if (readOnly) { return; }
                       const updated = { ...providerFieldValues, [fieldKey]: value };
                       setProviderFieldValues(updated);
                       controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, updated);
@@ -261,9 +270,11 @@ export function DocumentClassifierPanelBody({
                       placeholder='{"model": "ollama/mistral", "api_base": "http://localhost:11434"}'
                       storedValue={typeof providerConfigRaw === 'object' ? providerConfigRaw : null}
                       rows={3}
+                      readOnly={readOnly}
                       invalid={providerConfigValidation.isInvalid}
                       invalidText={providerConfigValidation.errorMessage}
                       onChange={(value) => {
+                        if (readOnly) { return; }
                         controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, value);
                       }}
                     />
@@ -295,50 +306,67 @@ export function DocumentClassifierPanelBody({
                 </RequiredParamTooltip>
               </div>
 
-              {classesLoading && (
-                <InlineLoading description={intl.formatMessage(messages.loadingDocumentTypes)} />
-              )}
-
-              {!classesLoading && classesError && (
-                <>
-                  <InlineNotification
-                    kind="warning"
-                    title=""
-                    subtitle={classesError}
-                    lowContrast
-                    hideCloseButton
-                  />
-                  <TextArea
-                    id="document_types_fallback"
-                    labelText={intl.formatMessage(messages.documentTypes)}
-                    hideLabel
-                    placeholder={intl.formatMessage(messages.documentTypesFallbackPlaceholder)}
-                    value={Array.isArray(documentTypesRaw) ? documentTypesRaw.join(', ') : (typeof documentTypesRaw === 'string' ? documentTypesRaw : '')}
-                    rows={2}
-                    onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
-                      const types = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
-                      controller?.updatePropertyValue({ name: ATTR.DOCUMENT_TYPES }, types);
-                    }}
-                  />
-                </>
-              )}
-
-              {!classesLoading && !classesError && (
-                <FilterableMultiSelect
+              {readOnly ? (
+                <ReadOnlyFieldValue
                   id="document_types"
-                  titleText={intl.formatMessage(messages.documentTypes)}
-                  hideLabel
-                  placeholder={intl.formatMessage(messages.documentTypesPlaceholder)}
-                  items={documentClassItems}
-                  itemToString={(item: DocumentClassItem | null) => item?.document_type ?? ''}
-                  initialSelectedItems={initialSelectedItems}
-                  onChange={({ selectedItems }: { selectedItems: DocumentClassItem[] }) => {
-                    const value = selectedItems.map((item) => item.document_type);
-                    controller?.updatePropertyValue({ name: ATTR.DOCUMENT_TYPES }, value);
-                  }}
-                  invalid={documentTypesValidation.isInvalid}
-                  invalidText={documentTypesValidation.errorMessage}
+                  value={
+                    Array.isArray(documentTypesRaw)
+                      ? documentTypesRaw.map(String)
+                      : typeof documentTypesRaw === 'string'
+                        ? documentTypesRaw
+                        : ''
+                  }
                 />
+              ) : (
+                <>
+                  {classesLoading && (
+                    <InlineLoading description={intl.formatMessage(messages.loadingDocumentTypes)} />
+                  )}
+
+                  {!classesLoading && classesError && (
+                    <>
+                      <InlineNotification
+                        kind="warning"
+                        title=""
+                        subtitle={classesError}
+                        lowContrast
+                        hideCloseButton
+                      />
+                      <TextArea
+                        id="document_types_fallback"
+                        labelText={intl.formatMessage(messages.documentTypes)}
+                        hideLabel
+                        placeholder={intl.formatMessage(messages.documentTypesFallbackPlaceholder)}
+                        value={Array.isArray(documentTypesRaw) ? documentTypesRaw.join(', ') : (typeof documentTypesRaw === 'string' ? documentTypesRaw : '')}
+                        rows={2}
+                        onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
+                          if (readOnly) { return; }
+                          const types = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
+                          controller?.updatePropertyValue({ name: ATTR.DOCUMENT_TYPES }, types);
+                        }}
+                      />
+                    </>
+                  )}
+
+                  {!classesLoading && !classesError && (
+                    <FilterableMultiSelect
+                      id="document_types"
+                      titleText={intl.formatMessage(messages.documentTypes)}
+                      hideLabel
+                      placeholder={intl.formatMessage(messages.documentTypesPlaceholder)}
+                      items={documentClassItems}
+                      itemToString={(item: DocumentClassItem | null) => item?.document_type ?? ''}
+                      initialSelectedItems={initialSelectedItems}
+                      onChange={({ selectedItems }: { selectedItems: DocumentClassItem[] }) => {
+                        if (readOnly) { return; }
+                        const value = selectedItems.map((item) => item.document_type);
+                        controller?.updatePropertyValue({ name: ATTR.DOCUMENT_TYPES }, value);
+                      }}
+                      invalid={documentTypesValidation.isInvalid}
+                      invalidText={documentTypesValidation.errorMessage}
+                    />
+                  )}
+                </>
               )}
             </div>
 
@@ -353,20 +381,25 @@ export function DocumentClassifierPanelBody({
                   {intl.formatMessage(messages.confidenceThreshold)}
                 </RequiredParamTooltip>
               </div>
-              <NumberInput
-                id="confidence_threshold"
-                label={intl.formatMessage(messages.confidenceThreshold)}
-                hideLabel
-                value={confidenceThreshold}
-                min={1}
-                max={10}
-                step={0.5}
-                onChange={(_e: unknown, { value }: { value: number | string }) => {
-                  controller?.updatePropertyValue({ name: ATTR.CONFIDENCE_THRESHOLD }, Number(value));
-                }}
-                invalid={confidenceThresholdValidation.isInvalid}
-                invalidText={confidenceThresholdValidation.errorMessage}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="confidence_threshold" value={confidenceThreshold} />
+              ) : (
+                <NumberInput
+                  id="confidence_threshold"
+                  label={intl.formatMessage(messages.confidenceThreshold)}
+                  hideLabel
+                  value={confidenceThreshold}
+                  min={1}
+                  max={10}
+                  step={0.5}
+                  onChange={(_e: unknown, { value }: { value: number | string }) => {
+                    if (readOnly) { return; }
+                    controller?.updatePropertyValue({ name: ATTR.CONFIDENCE_THRESHOLD }, Number(value));
+                  }}
+                  invalid={confidenceThresholdValidation.isInvalid}
+                  invalidText={confidenceThresholdValidation.errorMessage}
+                />
+              )}
             </div>
 
             {/* Output column */}
@@ -380,17 +413,22 @@ export function DocumentClassifierPanelBody({
                   {intl.formatMessage(messages.outputColumn)}
                 </RequiredParamTooltip>
               </div>
-              <TextInput
-                id="output_column"
-                labelText={intl.formatMessage(messages.outputColumn)}
-                hideLabel
-                value={outputColumn}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  controller?.updatePropertyValue({ name: ATTR.OUTPUT_COLUMN }, e.target.value);
-                }}
-                invalid={outputColumnValidation.isInvalid}
-                invalidText={outputColumnValidation.errorMessage}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="output_column" value={outputColumn} />
+              ) : (
+                <TextInput
+                  id="output_column"
+                  labelText={intl.formatMessage(messages.outputColumn)}
+                  hideLabel
+                  value={outputColumn}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    if (readOnly) { return; }
+                    controller?.updatePropertyValue({ name: ATTR.OUTPUT_COLUMN }, e.target.value);
+                  }}
+                  invalid={outputColumnValidation.isInvalid}
+                  invalidText={outputColumnValidation.errorMessage}
+                />
+              )}
             </div>
 
             {/* Include confidence toggle */}
@@ -404,17 +442,25 @@ export function DocumentClassifierPanelBody({
                   {intl.formatMessage(messages.includeConfidence)}
                 </DefinitionTooltip>
               </div>
-              <Toggle
-                id="include_confidence"
-                labelText={intl.formatMessage(messages.includeConfidence)}
-                hideLabel
-                labelA={intl.formatMessage(messages.off)}
-                labelB={intl.formatMessage(messages.on)}
-                toggled={includeConfidence}
-                onToggle={(checked: boolean) => {
-                  controller?.updatePropertyValue({ name: ATTR.INCLUDE_CONFIDENCE }, checked);
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue
+                  id="include_confidence"
+                  value={includeConfidence ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+                />
+              ) : (
+                <Toggle
+                  id="include_confidence"
+                  labelText={intl.formatMessage(messages.includeConfidence)}
+                  hideLabel
+                  labelA={intl.formatMessage(messages.off)}
+                  labelB={intl.formatMessage(messages.on)}
+                  toggled={includeConfidence}
+                  onToggle={(checked: boolean) => {
+                    if (readOnly) { return; }
+                    controller?.updatePropertyValue({ name: ATTR.INCLUDE_CONFIDENCE }, checked);
+                  }}
+                />
+              )}
             </div>
 
             {/* Include reasoning toggle */}
@@ -428,17 +474,25 @@ export function DocumentClassifierPanelBody({
                   {intl.formatMessage(messages.includeReasoning)}
                 </DefinitionTooltip>
               </div>
-              <Toggle
-                id="include_reasoning"
-                labelText={intl.formatMessage(messages.includeReasoning)}
-                hideLabel
-                labelA={intl.formatMessage(messages.off)}
-                labelB={intl.formatMessage(messages.on)}
-                toggled={includeReasoning}
-                onToggle={(checked: boolean) => {
-                  controller?.updatePropertyValue({ name: ATTR.INCLUDE_REASONING }, checked);
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue
+                  id="include_reasoning"
+                  value={includeReasoning ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+                />
+              ) : (
+                <Toggle
+                  id="include_reasoning"
+                  labelText={intl.formatMessage(messages.includeReasoning)}
+                  hideLabel
+                  labelA={intl.formatMessage(messages.off)}
+                  labelB={intl.formatMessage(messages.on)}
+                  toggled={includeReasoning}
+                  onToggle={(checked: boolean) => {
+                    if (readOnly) { return; }
+                    controller?.updatePropertyValue({ name: ATTR.INCLUDE_REASONING }, checked);
+                  }}
+                />
+              )}
             </div>
 
             {/* Document content column */}
@@ -452,17 +506,22 @@ export function DocumentClassifierPanelBody({
                   {intl.formatMessage(messages.docColumn)}
                 </RequiredParamTooltip>
               </div>
-              <TextInput
-                id="doc_column"
-                labelText={intl.formatMessage(messages.docColumn)}
-                hideLabel
-                value={docColumn}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  controller?.updatePropertyValue({ name: ATTR.DOC_COLUMN }, e.target.value);
-                }}
-                invalid={docColumnValidation.isInvalid}
-                invalidText={docColumnValidation.errorMessage}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="doc_column" value={docColumn} />
+              ) : (
+                <TextInput
+                  id="doc_column"
+                  labelText={intl.formatMessage(messages.docColumn)}
+                  hideLabel
+                  value={docColumn}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    if (readOnly) { return; }
+                    controller?.updatePropertyValue({ name: ATTR.DOC_COLUMN }, e.target.value);
+                  }}
+                  invalid={docColumnValidation.isInvalid}
+                  invalidText={docColumnValidation.errorMessage}
+                />
+              )}
             </div>
 
           </div>

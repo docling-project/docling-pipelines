@@ -25,6 +25,8 @@ import {
   LANGUAGE_DETECT_PROVIDER_ITEMS as PROVIDER_ITEMS,
 } from './constants';
 import { messages } from './LanguageDetect.messages';
+import { ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface LanguageDetectPanelBodyProps {
@@ -35,6 +37,7 @@ export function LanguageDetectPanelBody({
   controller,
 }: LanguageDetectPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
 
   // ── Read operator attribute metadata from Redux ──
   const operatorMetadata = useAppSelector(selectOperatorMetadata);
@@ -69,21 +72,26 @@ export function LanguageDetectPanelBody({
             {intl.formatMessage(messages.languageProvider)}
           </RequiredParamTooltip>
         </div>
-        <Dropdown
-          id="language_provider"
-          titleText={intl.formatMessage(messages.languageProvider)}
-          hideLabel
-          label={intl.formatMessage(messages.selectProvider)}
-          items={PROVIDER_ITEMS}
-          selectedItem={languageProvider}
-          onChange={({ selectedItem }: { selectedItem: string | null }) => {
-            if (selectedItem) {
-              controller.updatePropertyValue({ name: ATTR.LANGUAGE_PROVIDER }, selectedItem);
-            }
-          }}
-          invalid={languageProviderValidation.isInvalid}
-          invalidText={languageProviderValidation.errorMessage}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="language_provider" value={languageProvider} />
+        ) : (
+          <Dropdown
+            id="language_provider"
+            titleText={intl.formatMessage(messages.languageProvider)}
+            hideLabel
+            label={intl.formatMessage(messages.selectProvider)}
+            items={PROVIDER_ITEMS}
+            selectedItem={languageProvider}
+            onChange={({ selectedItem }: { selectedItem: string | null }) => {
+              if (readOnly) { return; }
+              if (selectedItem) {
+                controller.updatePropertyValue({ name: ATTR.LANGUAGE_PROVIDER }, selectedItem);
+              }
+            }}
+            invalid={languageProviderValidation.isInvalid}
+            invalidText={languageProviderValidation.errorMessage}
+          />
+        )}
       </div>
 
       {/* ── Filter unknown language ──────────────────────────────────── */}
@@ -97,17 +105,25 @@ export function LanguageDetectPanelBody({
             {intl.formatMessage(messages.filterUnknownLanguage)}
           </DefinitionTooltip>
         </div>
-        <Toggle
-          id="filter_unknown_language"
-          labelText={intl.formatMessage(messages.filterUnknownLanguage)}
-          hideLabel
-          labelA={intl.formatMessage(messages.off)}
-          labelB={intl.formatMessage(messages.on)}
-          toggled={filterUnknownLanguage}
-          onToggle={(checked: boolean) => {
-            controller.updatePropertyValue({ name: ATTR.FILTER_UNKNOWN_LANGUAGE }, checked);
-          }}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue
+            id="filter_unknown_language"
+            value={filterUnknownLanguage ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+          />
+        ) : (
+          <Toggle
+            id="filter_unknown_language"
+            labelText={intl.formatMessage(messages.filterUnknownLanguage)}
+            hideLabel
+            labelA={intl.formatMessage(messages.off)}
+            labelB={intl.formatMessage(messages.on)}
+            toggled={filterUnknownLanguage}
+            onToggle={(checked: boolean) => {
+              if (readOnly) { return; }
+              controller.updatePropertyValue({ name: ATTR.FILTER_UNKNOWN_LANGUAGE }, checked);
+            }}
+          />
+        )}
       </div>
     </div>
   );

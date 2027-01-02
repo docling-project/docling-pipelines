@@ -11,7 +11,8 @@
  * - Persistent `TableToolbarSearch` filters visible rows by feature name, description, or column.
  */
 
-import React, { useMemo, useState } from 'react';
+import type React from 'react';
+import { useMemo, useState } from 'react';
 import { useIntl } from 'react-intl';
 import {
   Button,
@@ -32,6 +33,7 @@ import {
   TextInput,
 } from '@carbon/react';
 import { TrashCan, WarningFilled } from '@carbon/icons-react';
+import { PermissionTooltip } from '@/components/common/PermissionTooltip';
 import type { FeatureMappingItem } from '@/types';
 import { messages } from './VectorDBFeatureMappingTable.messages';
 import styles from './VectorDBFeatureMappingTable.module.scss';
@@ -42,6 +44,10 @@ interface VectorDBFeatureMappingTableProps {
   onRemoveSelected: (featureNames: string[]) => void;
   /** Called when user clicks "Add feature mappings" toolbar button */
   onAddClick: () => void;
+  /** When true, column inputs, selection/removal, and Add button are disabled while search stays enabled. */
+  readOnly?: boolean;
+  /** Permission tooltip explanation shown on disabled mutating controls. */
+  readOnlyReason?: string | null;
 }
 
 export function VectorDBFeatureMappingTable({
@@ -49,6 +55,8 @@ export function VectorDBFeatureMappingTable({
   onColumnChange,
   onRemoveSelected,
   onAddClick,
+  readOnly = false,
+  readOnlyReason = null,
 }: VectorDBFeatureMappingTableProps): React.JSX.Element {
   const intl = useIntl();
   const [searchFilter, setSearchFilter] = useState<string>('');
@@ -103,14 +111,18 @@ export function VectorDBFeatureMappingTable({
             <TableContainer {...getTableContainerProps()}>
               <TableToolbar {...getToolbarProps()} aria-label={intl.formatMessage(messages.toolbarAria)}>
                 <TableBatchActions {...getBatchActionProps()}>
-                  <TableBatchAction
-                    renderIcon={TrashCan}
-                    onClick={() => {
-                      onRemoveSelected(selectedRows.map((r) => r.id));
-                    }}
-                  >
-                    {intl.formatMessage(messages.remove)}
-                  </TableBatchAction>
+                  <PermissionTooltip reason={readOnly ? readOnlyReason : null}>
+                    <TableBatchAction
+                      renderIcon={TrashCan}
+                      disabled={readOnly}
+                      onClick={() => {
+                        if (readOnly) { return; }
+                        onRemoveSelected(selectedRows.map((r) => r.id));
+                      }}
+                    >
+                      {intl.formatMessage(messages.remove)}
+                    </TableBatchAction>
+                  </PermissionTooltip>
                 </TableBatchActions>
                 <TableToolbarContent>
                   <TableToolbarSearch
@@ -121,14 +133,17 @@ export function VectorDBFeatureMappingTable({
                       setSearchFilter(value ?? '');
                     }}
                   />
-                  <Button
-                    size="md"
-                    kind="primary"
-                    className={styles.actionButton}
-                    onClick={onAddClick}
-                  >
-                    {intl.formatMessage(messages.addFeatureMappings)}
-                  </Button>
+                  <PermissionTooltip reason={readOnly ? readOnlyReason : null}>
+                    <Button
+                      size="md"
+                      kind="primary"
+                      className={styles.actionButton}
+                      disabled={readOnly}
+                      onClick={() => { if (!readOnly) { onAddClick(); } }}
+                    >
+                      {intl.formatMessage(messages.addFeatureMappings)}
+                    </Button>
+                  </PermissionTooltip>
                 </TableToolbarContent>
               </TableToolbar>
 
@@ -159,7 +174,7 @@ export function VectorDBFeatureMappingTable({
                             with non-mandatory rows and the locked state is visible. */}
                         <TableSelectRow
                           {...getSelectionProps({ row })}
-                          disabled={isMandatory}
+                          disabled={isMandatory || readOnly}
                           aria-label={intl.formatMessage(messages.selectFeatureAria, { id: row.id })}
                         />
 
@@ -173,8 +188,10 @@ export function VectorDBFeatureMappingTable({
                                   hideLabel
                                   size="md"
                                   value={columnValue}
+                                  disabled={readOnly}
                                   className={styles.columnInput}
                                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                                    if (readOnly) { return; }
                                     onColumnChange(row.id, e.target.value);
                                   }}
                                 />

@@ -29,9 +29,11 @@ import { useAppSelector } from '@/hooks';
 import { selectOperatorMetadata } from '@/selectors';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip, VaultInput } from '@/components/common';
+import { PermissionTooltip } from '@/components/common/PermissionTooltip';
 import {
   Accordion,
   AccordionItem,
+  Button,
   DefinitionTooltip,
   Dropdown,
   InlineNotification,
@@ -67,6 +69,8 @@ import {
 } from './providers/weaviate';
 import { VectorDBSummaryTable } from './VectorDBSummaryTable';
 import { VectorDBFeatureMappingTearsheet } from './VectorDBFeatureMappingTearsheet';
+import { ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import common from '../../CommonPropertiesPanel.module.scss';
 import styles from './VectorDB.module.scss';
 
@@ -79,9 +83,15 @@ interface VectorDBPanelBodyProps {
 
 interface VectorDBEmptyStateProps {
   onAddClick: () => void;
+  readOnly?: boolean;
+  readOnlyReason?: string | null;
 }
 
-function VectorDBEmptyState({ onAddClick }: VectorDBEmptyStateProps): React.JSX.Element {
+function VectorDBEmptyState({
+  onAddClick,
+  readOnly = false,
+  readOnlyReason = null,
+}: VectorDBEmptyStateProps): React.JSX.Element {
   const intl = useIntl();
 
   return (
@@ -90,12 +100,23 @@ function VectorDBEmptyState({ onAddClick }: VectorDBEmptyStateProps): React.JSX.
         title={intl.formatMessage(messages.featureMappingTitle)}
         subtitle={intl.formatMessage(messages.featureMappingDesc)}
         size="sm"
-        action={{
-          kind: 'tertiary',
-          text: intl.formatMessage(messages.addFeatureMappings),
-          onClick: onAddClick,
-        }}
+        action={
+          readOnly
+            ? undefined
+            : {
+                kind: 'tertiary',
+                text: intl.formatMessage(messages.addFeatureMappings),
+                onClick: onAddClick,
+              }
+        }
       />
+      {readOnly && (
+        <PermissionTooltip reason={readOnlyReason}>
+          <Button kind="tertiary" size="sm" disabled>
+            {intl.formatMessage(messages.addFeatureMappings)}
+          </Button>
+        </PermissionTooltip>
+      )}
     </div>
   );
 }
@@ -104,6 +125,7 @@ export function VectorDBPanelBody({
   controller,
 }: VectorDBPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly, readOnlyReason } = usePropertiesPanelReadOnly(controller);
   const [isTearsheetOpen, setIsTearsheetOpen] = useState(false);
   // Tracks whether the Advanced JSON textarea has been touched — gates the invalid
   // indicator so the textarea does not show red before the user types anything.
@@ -225,6 +247,7 @@ export function VectorDBPanelBody({
     value: unknown,
     extra?: Record<string, unknown>
   ): void => {
+    if (readOnly) { return; }
     const nextConfig = { ...parsedSavedConfig, ...extra };
     if (value === '' || value === null || value === undefined) {
       delete nextConfig[key];
@@ -392,6 +415,7 @@ export function VectorDBPanelBody({
 
   // Weaviate controls report a complete next provider_config, so type switches are atomic writes.
   const handleWeaviateConfigChange = (next: Record<string, unknown>): void => {
+    if (readOnly) { return; }
     setWeaviateTouched((previous) => new Set([...previous, ...changedKeys(parsedSavedConfig, next)]));
     controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, next);
   };
@@ -408,6 +432,7 @@ export function VectorDBPanelBody({
   const isAdvancedConfigValid = !advancedConfigDirty || (advancedConfigDraft === null && (advancedConfig === '' || isValidJsonObject(advancedConfig)));
 
   const handleAdvancedConfigChange = (e: React.ChangeEvent<HTMLTextAreaElement>): void => {
+    if (readOnly) { return; }
     setAdvancedConfigDirty(true);
     setProviderConfigError(null);
     const raw = e.target.value;
@@ -473,6 +498,7 @@ export function VectorDBPanelBody({
     featureMappings: FeatureMappingRow[];
     addSparseVector: boolean;
   }): void => {
+    if (readOnly) { return; }
     const configPatch: Record<string, unknown> = {
       [cfg.resourceNameKey]: data.resourceName,
       [cfg.similarityKey]: data.similarityMetric,
@@ -519,6 +545,7 @@ export function VectorDBPanelBody({
   }));
 
   const handleSummaryRemoveSelected = (featureNames: string[]): void => {
+    if (readOnly) { return; }
     const toRemove = new Set(featureNames);
     const updated = featureMappings.filter((m) => !toRemove.has(m.feature_name));
     controller?.updatePropertyValue({ name: ATTR.FEATURE_MAPPINGS }, updated);
@@ -546,31 +573,36 @@ export function VectorDBPanelBody({
             {intl.formatMessage(messages.provider)}
           </RequiredParamTooltip>
         </div>
-        <Dropdown
-          id="vectordb-provider-dropdown"
-          label={intl.formatMessage(messages.selectProvider)}
-          titleText={intl.formatMessage(messages.provider)}
-          hideLabel
-          items={providerOptions}
-          selectedItem={provider || null}
-          onChange={({ selectedItem }: { selectedItem?: string | null }) => {
-            if (selectedItem) {
-              controller?.updatePropertyValue({ name: ATTR.PROVIDER }, selectedItem);
-              // Wipe provider_config entirely on provider switch — connection params,
-              // auth fields, and resource keys are all provider-specific and invalid
-              // for a different backend. Feature mappings are also stale.
-              controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, {});
-              controller?.updatePropertyValue({ name: ATTR.FEATURE_MAPPINGS }, []);
-              setProviderConfigError(null);
-              setAdvancedConfigDraft(null);
-              setAdvancedConfigDirty(false);
-              setWeaviateTouched(new Set());
-              setWeaviateOpenAttempted(false);
-            }
-          }}
-          invalid={providerValidation.isInvalid}
-          invalidText={providerValidation.errorMessage}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="vectordb-provider-dropdown" value={provider} />
+        ) : (
+          <Dropdown
+            id="vectordb-provider-dropdown"
+            label={intl.formatMessage(messages.selectProvider)}
+            titleText={intl.formatMessage(messages.provider)}
+            hideLabel
+            items={providerOptions}
+            selectedItem={provider || null}
+            onChange={({ selectedItem }: { selectedItem?: string | null }) => {
+              if (readOnly) { return; }
+              if (selectedItem) {
+                controller?.updatePropertyValue({ name: ATTR.PROVIDER }, selectedItem);
+                // Wipe provider_config entirely on provider switch — connection params,
+                // auth fields, and resource keys are all provider-specific and invalid
+                // for a different backend. Feature mappings are also stale.
+                controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, {});
+                controller?.updatePropertyValue({ name: ATTR.FEATURE_MAPPINGS }, []);
+                setProviderConfigError(null);
+                setAdvancedConfigDraft(null);
+                setAdvancedConfigDirty(false);
+                setWeaviateTouched(new Set());
+                setWeaviateOpenAttempted(false);
+              }
+            }}
+            invalid={providerValidation.isInvalid}
+            invalidText={providerValidation.errorMessage}
+          />
+        )}
       </div>
 
       {/* ── Provider Configuration Accordion ── */}
@@ -585,52 +617,86 @@ export function VectorDBPanelBody({
             {provider === VECTORDB_PROVIDERS.OPENSEARCH && (
               <div className={common.accordionContent}>
                 <div className={common.formField}>
-                  <TextInput
-                    id="opensearch-host"
-                    labelText={intl.formatMessage(messages.host)}
-                    value={opensearchHostDisplay}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      updateProviderConfigField('host', e.target.value);
-                    }}
-                    placeholder="localhost"
-                  />
+                  {readOnly ? (
+                    <>
+                      <div className={common.labelWithTooltip}><span>{intl.formatMessage(messages.host)}</span></div>
+                      <ReadOnlyFieldValue id="opensearch-host" value={opensearchHostDisplay || opensearchHost} />
+                    </>
+                  ) : (
+                    <TextInput
+                      id="opensearch-host"
+                      labelText={intl.formatMessage(messages.host)}
+                      value={opensearchHostDisplay}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                        updateProviderConfigField('host', e.target.value);
+                      }}
+                      placeholder="localhost"
+                    />
+                  )}
                 </div>
                 <div className={common.formField}>
-                  <TextInput
-                    id="opensearch-port"
-                    labelText={intl.formatMessage(messages.port)}
-                    value={opensearchPortDisplay}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      const num = parseInt(e.target.value, 10);
-                      updateProviderConfigField('port', Number.isNaN(num) ? e.target.value : num);
-                    }}
-                    placeholder="9200"
-                  />
+                  {readOnly ? (
+                    <>
+                      <div className={common.labelWithTooltip}><span>{intl.formatMessage(messages.port)}</span></div>
+                      <ReadOnlyFieldValue id="opensearch-port" value={opensearchPortDisplay || opensearchPort} />
+                    </>
+                  ) : (
+                    <TextInput
+                      id="opensearch-port"
+                      labelText={intl.formatMessage(messages.port)}
+                      value={opensearchPortDisplay}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                        const num = parseInt(e.target.value, 10);
+                        updateProviderConfigField('port', Number.isNaN(num) ? e.target.value : num);
+                      }}
+                      placeholder="9200"
+                    />
+                  )}
                 </div>
                 <div className={common.formField}>
-                  <Toggle
-                    id="opensearch-use-ssl"
-                    labelText={intl.formatMessage(messages.useSsl)}
-                    labelA={intl.formatMessage(messages.off)}
-                    labelB={intl.formatMessage(messages.on)}
-                    toggled={opensearchUseSsl}
-                    onToggle={(checked: boolean) => {
-                      updateProviderConfigField('use_ssl', checked);
-                    }}
-                  />
+                  {readOnly ? (
+                    <>
+                      <div className={common.labelWithTooltip}><span>{intl.formatMessage(messages.useSsl)}</span></div>
+                      <ReadOnlyFieldValue
+                        id="opensearch-use-ssl"
+                        value={opensearchUseSsl ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+                      />
+                    </>
+                  ) : (
+                    <Toggle
+                      id="opensearch-use-ssl"
+                      labelText={intl.formatMessage(messages.useSsl)}
+                      labelA={intl.formatMessage(messages.off)}
+                      labelB={intl.formatMessage(messages.on)}
+                      toggled={opensearchUseSsl}
+                      onToggle={(checked: boolean) => {
+                        updateProviderConfigField('use_ssl', checked);
+                      }}
+                    />
+                  )}
                 </div>
                 {opensearchUseSsl && (
                   <div className={common.formField}>
-                    <Toggle
-                      id="opensearch-verify-certs"
-                      labelText={intl.formatMessage(messages.verifySslCerts)}
-                      labelA={intl.formatMessage(messages.off)}
-                      labelB={intl.formatMessage(messages.on)}
-                      toggled={opensearchVerifyCerts}
-                      onToggle={(checked: boolean) => {
-                        updateProviderConfigField('verify_certs', checked);
-                      }}
-                    />
+                    {readOnly ? (
+                      <>
+                        <div className={common.labelWithTooltip}><span>{intl.formatMessage(messages.verifySslCerts)}</span></div>
+                        <ReadOnlyFieldValue
+                          id="opensearch-verify-certs"
+                          value={opensearchVerifyCerts ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+                        />
+                      </>
+                    ) : (
+                      <Toggle
+                        id="opensearch-verify-certs"
+                        labelText={intl.formatMessage(messages.verifySslCerts)}
+                        labelA={intl.formatMessage(messages.off)}
+                        labelB={intl.formatMessage(messages.on)}
+                        toggled={opensearchVerifyCerts}
+                        onToggle={(checked: boolean) => {
+                          updateProviderConfigField('verify_certs', checked);
+                        }}
+                      />
+                    )}
                   </div>
                 )}
               </div>
@@ -641,53 +707,84 @@ export function VectorDBPanelBody({
                 {milvusAuthType !== 'uri' && milvusAuthType !== 'lite' && (
                   <>
                     <div className={common.formField}>
-                      <TextInput
-                        id="milvus-host"
-                        labelText={intl.formatMessage(messages.host)}
-                        value={milvusHostDisplay}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                          updateMilvusConfigField('host', e.target.value);
-                        }}
-                        placeholder="localhost"
-                      />
+                      {readOnly ? (
+                        <>
+                          <div className={common.labelWithTooltip}><span>{intl.formatMessage(messages.host)}</span></div>
+                          <ReadOnlyFieldValue id="milvus-host" value={milvusHostDisplay || milvusHost} />
+                        </>
+                      ) : (
+                        <TextInput
+                          id="milvus-host"
+                          labelText={intl.formatMessage(messages.host)}
+                          value={milvusHostDisplay}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                            updateMilvusConfigField('host', e.target.value);
+                          }}
+                          placeholder="localhost"
+                        />
+                      )}
                     </div>
                     <div className={common.formField}>
-                      <TextInput
-                        id="milvus-port"
-                        labelText={intl.formatMessage(messages.port)}
-                        value={milvusPortDisplay}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                          const num = parseInt(e.target.value, 10);
-                          updateMilvusConfigField('port', Number.isNaN(num) ? e.target.value : num);
-                        }}
-                        placeholder="19530"
-                      />
+                      {readOnly ? (
+                        <>
+                          <div className={common.labelWithTooltip}><span>{intl.formatMessage(messages.port)}</span></div>
+                          <ReadOnlyFieldValue id="milvus-port" value={milvusPortDisplay || milvusPort} />
+                        </>
+                      ) : (
+                        <TextInput
+                          id="milvus-port"
+                          labelText={intl.formatMessage(messages.port)}
+                          value={milvusPortDisplay}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                            const num = parseInt(e.target.value, 10);
+                            updateMilvusConfigField('port', Number.isNaN(num) ? e.target.value : num);
+                          }}
+                          placeholder="19530"
+                        />
+                      )}
                     </div>
                   </>
                 )}
                 <div className={common.formField}>
-                  <TextInput
-                    id="milvus-database"
-                    labelText={intl.formatMessage(messages.databaseName)}
-                    value={milvusDatabaseDisplay}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      updateMilvusConfigField('database', e.target.value);
-                    }}
-                    placeholder="default"
-                  />
+                  {readOnly ? (
+                    <>
+                      <div className={common.labelWithTooltip}><span>{intl.formatMessage(messages.databaseName)}</span></div>
+                      <ReadOnlyFieldValue id="milvus-database" value={milvusDatabaseDisplay || milvusDatabase} />
+                    </>
+                  ) : (
+                    <TextInput
+                      id="milvus-database"
+                      labelText={intl.formatMessage(messages.databaseName)}
+                      value={milvusDatabaseDisplay}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                        updateMilvusConfigField('database', e.target.value);
+                      }}
+                      placeholder="default"
+                    />
+                  )}
                 </div>
                 {milvusAuthType !== 'uri' && milvusAuthType !== 'lite' && (
                   <div className={common.formField}>
-                    <Toggle
-                      id="milvus-secure"
-                      labelText={intl.formatMessage(messages.secureTls)}
-                      labelA={intl.formatMessage(messages.off)}
-                      labelB={intl.formatMessage(messages.on)}
-                      toggled={milvusSecure}
-                      onToggle={(checked: boolean) => {
-                        updateMilvusConfigField('secure', checked);
-                      }}
-                    />
+                    {readOnly ? (
+                      <>
+                        <div className={common.labelWithTooltip}><span>{intl.formatMessage(messages.secureTls)}</span></div>
+                        <ReadOnlyFieldValue
+                          id="milvus-secure"
+                          value={milvusSecure ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+                        />
+                      </>
+                    ) : (
+                      <Toggle
+                        id="milvus-secure"
+                        labelText={intl.formatMessage(messages.secureTls)}
+                        labelA={intl.formatMessage(messages.off)}
+                        labelB={intl.formatMessage(messages.on)}
+                        toggled={milvusSecure}
+                        onToggle={(checked: boolean) => {
+                          updateMilvusConfigField('secure', checked);
+                        }}
+                      />
+                    )}
                   </div>
                 )}
               </div>
@@ -698,6 +795,7 @@ export function VectorDBPanelBody({
                 config={parsedSavedConfig}
                 errors={shownWeaviateErrors}
                 onChange={handleWeaviateConfigChange}
+                readOnly={readOnly}
               />
             )}
             {connectionOpen && weaviateTlsAlert}
@@ -713,54 +811,79 @@ export function VectorDBPanelBody({
               <div className={common.accordionContent}>
                 {/* Auth method selector — maps to the three mutually exclusive backend auth paths */}
                 <div className={common.formField}>
-                  <Dropdown
-                    id="opensearch-auth-method"
-                    titleText={intl.formatMessage(messages.authMethod)}
-                    label={intl.formatMessage(messages.selectMethod)}
-                    items={['none', 'basic', 'jwt', 'aws']}
-                    itemToString={(item: string | null) => {
-                      if (item === 'none') { return intl.formatMessage(messages.authNone); }
-                      if (item === 'basic') { return intl.formatMessage(messages.authBasic); }
-                      if (item === 'jwt') { return intl.formatMessage(messages.authJwt); }
-                      if (item === 'aws') { return intl.formatMessage(messages.authAws); }
-                      return item ?? '';
-                    }}
-                    selectedItem={derivedOpensearchAuthMethod !== 'none' ? derivedOpensearchAuthMethod : opensearchAuthMethod}
-                    onChange={({ selectedItem }: { selectedItem?: string | null }) => {
-                      const next = (selectedItem ?? 'none') as 'none' | 'basic' | 'jwt' | 'aws';
-                      setOpensearchAuthMethod(next);
-                      // Clear all auth fields from the previous method so the backend
-                      // never sees more than one auth method at a time.
-                      const cleared: Record<string, unknown> = { ...parsedSavedConfig };
-                      delete cleared.username;
-                      delete cleared.password;
-                      delete cleared.jwt_token;
-                      delete cleared.aws_auth;
-                      delete cleared.aws_region;
-                      controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, cleared);
-                    }}
-                  />
+                  {readOnly ? (
+                    <>
+                      <div className={common.labelWithTooltip}><span>{intl.formatMessage(messages.authMethod)}</span></div>
+                      <ReadOnlyFieldValue
+                        id="opensearch-auth-method"
+                        value={(() => {
+                          const method = derivedOpensearchAuthMethod !== 'none' ? derivedOpensearchAuthMethod : opensearchAuthMethod;
+                          if (method === 'basic') { return intl.formatMessage(messages.authBasic); }
+                          if (method === 'jwt') { return intl.formatMessage(messages.authJwt); }
+                          if (method === 'aws') { return intl.formatMessage(messages.authAws); }
+                          return intl.formatMessage(messages.authNone);
+                        })()}
+                      />
+                    </>
+                  ) : (
+                    <Dropdown
+                      id="opensearch-auth-method"
+                      titleText={intl.formatMessage(messages.authMethod)}
+                      label={intl.formatMessage(messages.selectMethod)}
+                      items={['none', 'basic', 'jwt', 'aws']}
+                      itemToString={(item: string | null) => {
+                        if (item === 'none') { return intl.formatMessage(messages.authNone); }
+                        if (item === 'basic') { return intl.formatMessage(messages.authBasic); }
+                        if (item === 'jwt') { return intl.formatMessage(messages.authJwt); }
+                        if (item === 'aws') { return intl.formatMessage(messages.authAws); }
+                        return item ?? '';
+                      }}
+                      selectedItem={derivedOpensearchAuthMethod !== 'none' ? derivedOpensearchAuthMethod : opensearchAuthMethod}
+                      onChange={({ selectedItem }: { selectedItem?: string | null }) => {
+                        if (readOnly) { return; }
+                        const next = (selectedItem ?? 'none') as 'none' | 'basic' | 'jwt' | 'aws';
+                        setOpensearchAuthMethod(next);
+                        // Clear all auth fields from the previous method so the backend
+                        // never sees more than one auth method at a time.
+                        const cleared: Record<string, unknown> = { ...parsedSavedConfig };
+                        delete cleared.username;
+                        delete cleared.password;
+                        delete cleared.jwt_token;
+                        delete cleared.aws_auth;
+                        delete cleared.aws_region;
+                        controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, cleared);
+                      }}
+                    />
+                  )}
                 </div>
 
                 {/* Basic auth fields */}
                 {(derivedOpensearchAuthMethod === 'basic' || (derivedOpensearchAuthMethod === 'none' && opensearchAuthMethod === 'basic')) && (
                   <>
                     <div className={common.formField}>
-                      <TextInput
-                        id="opensearch-username"
-                        labelText={intl.formatMessage(messages.username)}
-                        value={opensearchUsername}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                          updateProviderConfigField('username', e.target.value);
-                        }}
-                        placeholder="admin"
-                      />
+                      {readOnly ? (
+                        <>
+                          <div className={common.labelWithTooltip}><span>{intl.formatMessage(messages.username)}</span></div>
+                          <ReadOnlyFieldValue id="opensearch-username" value={opensearchUsername} />
+                        </>
+                      ) : (
+                        <TextInput
+                          id="opensearch-username"
+                          labelText={intl.formatMessage(messages.username)}
+                          value={opensearchUsername}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                            updateProviderConfigField('username', e.target.value);
+                          }}
+                          placeholder="admin"
+                        />
+                      )}
                     </div>
                     <div className={common.formField}>
                       <VaultInput
                         id="opensearch-password"
                         labelText={intl.formatMessage(messages.password)}
                         value={opensearchPassword}
+                        readOnly={readOnly}
                         onChange={(v: string) => {
                           updateProviderConfigField('password', v);
                         }}
@@ -776,6 +899,7 @@ export function VectorDBPanelBody({
                       id="opensearch-jwt-token"
                       labelText={intl.formatMessage(messages.jwtToken)}
                       value={opensearchJwtToken}
+                      readOnly={readOnly}
                       onChange={(v: string) => {
                         updateProviderConfigField('jwt_token', v);
                       }}
@@ -786,17 +910,24 @@ export function VectorDBPanelBody({
                 {/* AWS IAM fields */}
                 {(derivedOpensearchAuthMethod === 'aws' || (derivedOpensearchAuthMethod === 'none' && opensearchAuthMethod === 'aws')) && (
                   <div className={common.formField}>
-                    <TextInput
-                      id="opensearch-aws-region"
-                      labelText={intl.formatMessage(messages.awsRegion)}
-                      value={opensearchAwsRegion}
-                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                        updateProviderConfigField('aws_region', e.target.value);
-                        // aws_auth flag must be true when AWS IAM is the chosen method
-                        updateProviderConfigField('aws_auth', true);
-                      }}
-                      placeholder="us-east-1"
-                    />
+                    {readOnly ? (
+                      <>
+                        <div className={common.labelWithTooltip}><span>{intl.formatMessage(messages.awsRegion)}</span></div>
+                        <ReadOnlyFieldValue id="opensearch-aws-region" value={opensearchAwsRegion} />
+                      </>
+                    ) : (
+                      <TextInput
+                        id="opensearch-aws-region"
+                        labelText={intl.formatMessage(messages.awsRegion)}
+                        value={opensearchAwsRegion}
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                          updateProviderConfigField('aws_region', e.target.value);
+                          // aws_auth flag must be true when AWS IAM is the chosen method
+                          updateProviderConfigField('aws_auth', true);
+                        }}
+                        placeholder="us-east-1"
+                      />
+                    )}
                   </div>
                 )}
               </div>
@@ -805,38 +936,53 @@ export function VectorDBPanelBody({
             {provider === VECTORDB_PROVIDERS.MILVUS && (
               <div className={common.accordionContent}>
                 <div className={common.formField}>
-                  <Dropdown
-                    id="milvus-auth-type"
-                    label={intl.formatMessage(messages.selectAuthType)}
-                    titleText={intl.formatMessage(messages.authType)}
-                    items={['standalone', 'grpc', 'uri', 'token', 'lite']}
-                    selectedItem={milvusAuthType}
-                    onChange={({ selectedItem }: { selectedItem?: string | null }) => {
-                      if (selectedItem) {
-                        // Clear all auth-type-specific fields from the previous selection
-                        // and write the new auth_type atomically so the backend never sees
-                        // a mix of fields from different auth types.
-                        const cleared: Record<string, unknown> = { ...parsedSavedConfig };
-                        delete cleared.username;
-                        delete cleared.password;
-                        delete cleared.token;
-                        delete cleared.uri;
-                        cleared.auth_type = selectedItem;
-                        controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, cleared);
-                      }
-                    }}
-                  />
+                  {readOnly ? (
+                    <>
+                      <div className={common.labelWithTooltip}><span>{intl.formatMessage(messages.authType)}</span></div>
+                      <ReadOnlyFieldValue id="milvus-auth-type" value={milvusAuthType} />
+                    </>
+                  ) : (
+                    <Dropdown
+                      id="milvus-auth-type"
+                      label={intl.formatMessage(messages.selectAuthType)}
+                      titleText={intl.formatMessage(messages.authType)}
+                      items={['standalone', 'grpc', 'uri', 'token', 'lite']}
+                      selectedItem={milvusAuthType}
+                      onChange={({ selectedItem }: { selectedItem?: string | null }) => {
+                        if (readOnly) { return; }
+                        if (selectedItem) {
+                          // Clear all auth-type-specific fields from the previous selection
+                          // and write the new auth_type atomically so the backend never sees
+                          // a mix of fields from different auth types.
+                          const cleared: Record<string, unknown> = { ...parsedSavedConfig };
+                          delete cleared.username;
+                          delete cleared.password;
+                          delete cleared.token;
+                          delete cleared.uri;
+                          cleared.auth_type = selectedItem;
+                          controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, cleared);
+                        }
+                      }}
+                    />
+                  )}
                 </div>
                 {(milvusAuthType === 'standalone' || milvusAuthType === 'grpc' || milvusAuthType === 'token') && (
                   <div className={common.formField}>
-                    <TextInput
-                      id="milvus-username"
-                      labelText={intl.formatMessage(messages.username)}
-                      value={milvusUsername}
-                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                        updateMilvusConfigField('username', e.target.value);
-                      }}
-                    />
+                    {readOnly ? (
+                      <>
+                        <div className={common.labelWithTooltip}><span>{intl.formatMessage(messages.username)}</span></div>
+                        <ReadOnlyFieldValue id="milvus-username" value={milvusUsername} />
+                      </>
+                    ) : (
+                      <TextInput
+                        id="milvus-username"
+                        labelText={intl.formatMessage(messages.username)}
+                        value={milvusUsername}
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                          updateMilvusConfigField('username', e.target.value);
+                        }}
+                      />
+                    )}
                   </div>
                 )}
                 {(milvusAuthType === 'standalone' || milvusAuthType === 'grpc') && (
@@ -856,6 +1002,7 @@ export function VectorDBPanelBody({
                         </div>
                       }
                       value={milvusPassword}
+                      readOnly={readOnly}
                       onChange={(v: string) => {
                         updateMilvusConfigField('password', v);
                       }}
@@ -879,6 +1026,7 @@ export function VectorDBPanelBody({
                         </div>
                       }
                       value={milvusToken}
+                      readOnly={readOnly}
                       onChange={(v: string) => {
                         updateMilvusConfigField('token', v);
                       }}
@@ -887,15 +1035,22 @@ export function VectorDBPanelBody({
                 )}
                 {(milvusAuthType === 'uri' || milvusAuthType === 'lite') && (
                   <div className={common.formField}>
-                    <TextInput
-                      id="milvus-uri"
-                      labelText={intl.formatMessage(messages.uri)}
-                      value={milvusUri}
-                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                        updateMilvusConfigField('uri', e.target.value);
-                      }}
-                      placeholder={milvusAuthType === 'lite' ? './milvus_demo.db' : 'https://xxx.zillizcloud.com'}
-                    />
+                    {readOnly ? (
+                      <>
+                        <div className={common.labelWithTooltip}><span>{intl.formatMessage(messages.uri)}</span></div>
+                        <ReadOnlyFieldValue id="milvus-uri" value={milvusUri} />
+                      </>
+                    ) : (
+                      <TextInput
+                        id="milvus-uri"
+                        labelText={intl.formatMessage(messages.uri)}
+                        value={milvusUri}
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                          updateMilvusConfigField('uri', e.target.value);
+                        }}
+                        placeholder={milvusAuthType === 'lite' ? './milvus_demo.db' : 'https://xxx.zillizcloud.com'}
+                      />
+                    )}
                   </div>
                 )}
               </div>
@@ -906,6 +1061,7 @@ export function VectorDBPanelBody({
                 config={parsedSavedConfig}
                 errors={shownWeaviateErrors}
                 onChange={handleWeaviateConfigChange}
+                readOnly={readOnly}
               />
             )}
             {!connectionOpen && weaviateTlsAlert}
@@ -915,17 +1071,30 @@ export function VectorDBPanelBody({
           <AccordionItem title={intl.formatMessage(messages.advancedTitle)}>
             <div className={common.accordionContent}>
               <div className={common.formField}>
-                <TextArea
-                  id="vectordb-provider-config-textarea"
-                  labelText={intl.formatMessage(messages.additionalConfig)}
-                  placeholder="{}"
-                  helperText={intl.formatMessage(messages.additionalConfigHelperText)}
-                  rows={5}
-                  value={advancedConfigDraft ?? advancedConfig}
-                  onChange={handleAdvancedConfigChange}
-                  invalid={!isAdvancedConfigValid}
-                  invalidText={intl.formatMessage(messages.additionalConfigInvalid)}
-                />
+                {readOnly ? (
+                  <>
+                    <div className={common.labelWithTooltip}>
+                      <span>{intl.formatMessage(messages.additionalConfig)}</span>
+                    </div>
+                    <ReadOnlyFieldValue
+                      id="vectordb-provider-config-textarea"
+                      value={advancedConfig}
+                      code
+                    />
+                  </>
+                ) : (
+                  <TextArea
+                    id="vectordb-provider-config-textarea"
+                    labelText={intl.formatMessage(messages.additionalConfig)}
+                    placeholder="{}"
+                    helperText={intl.formatMessage(messages.additionalConfigHelperText)}
+                    rows={5}
+                    value={advancedConfigDraft ?? advancedConfig}
+                    onChange={handleAdvancedConfigChange}
+                    invalid={!isAdvancedConfigValid}
+                    invalidText={intl.formatMessage(messages.additionalConfigInvalid)}
+                  />
+                )}
               </div>
             </div>
           </AccordionItem>
@@ -977,12 +1146,18 @@ export function VectorDBPanelBody({
           onRemove={handleSummaryRemoveSelected}
           onEdit={handleOpenTearsheet}
           loading={featuresLoading}
+          readOnly={readOnly}
+          readOnlyReason={readOnlyReason}
         />
       )}
 
       {!hasMappings && (
         /* ── Empty state: shown before first save ── */
-        <VectorDBEmptyState onAddClick={handleOpenTearsheet} />
+        <VectorDBEmptyState
+          onAddClick={handleOpenTearsheet}
+          readOnly={readOnly}
+          readOnlyReason={readOnlyReason}
+        />
       )}
 
       {/* ── Feature Mapping Tearsheet ── */}
@@ -1006,6 +1181,8 @@ export function VectorDBPanelBody({
         indexTypeDefault={indexTypeDefault}
         applicability={applicability}
         addSparseVector={savedAddSparseVector}
+        readOnly={readOnly}
+        readOnlyReason={readOnlyReason}
       />
     </div>
   );

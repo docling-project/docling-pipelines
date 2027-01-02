@@ -38,6 +38,10 @@ export const messages = defineMessages({
     id: 'src.pages.Canvas.edit',
     defaultMessage: 'Edit',
   },
+  view: {
+    id: 'src.pages.Canvas.view',
+    defaultMessage: 'View',
+  },
   recommendNodes: {
     id: 'src.pages.Canvas.recommendNodes',
     defaultMessage: 'Recommend nodes',
@@ -243,24 +247,12 @@ export const messages = defineMessages({
   },
 
   // ── Permission & ownership tooltips ────────────────────────────────────────
-  saveDisabledPermission: {
-    id: 'src.pages.Canvas.saveDisabledPermission',
-    defaultMessage: 'You do not have permission to modify this flow',
-  },
-  saveDisabledOwnership: {
-    id: 'src.pages.Canvas.saveDisabledOwnership',
-    defaultMessage: 'Only the flow creator or an administrator can modify this flow',
-  },
   runDisabledPermission: {
     id: 'src.pages.Canvas.runDisabledPermission',
     defaultMessage: 'You do not have permission to run flows',
   },
-  editingDisabledPermission: {
-    id: 'src.pages.Canvas.editingDisabledPermission',
-    defaultMessage: 'You do not have permission to edit this flow',
-  },
-  editingDisabledOwnership: {
-    id: 'src.pages.Canvas.editingDisabledOwnership',
-    defaultMessage: 'Only the flow creator or an administrator can edit this flow',
+  readOnlyBadge: {
+    id: 'src.pages.Canvas.readOnlyBadge',
+    defaultMessage: 'Read-only',
   },
 });

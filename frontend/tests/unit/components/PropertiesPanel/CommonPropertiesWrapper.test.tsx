@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { CommonProperties, CanvasController } from '@elyra/canvas';
 import { CommonPropertiesWrapper } from '@/components/PropertiesPanel';
 import { renderWithProviders } from '../../../utils/renderWithProviders';
@@ -212,5 +212,58 @@ describe('CommonPropertiesWrapper', () => {
     mockElyraPropsController.getPropertyValues.mockReturnValue({ chunk_size: 500 });
     callbacks.propertyListener({});
     expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenCalledWith(false);
+  });
+
+  it('sets applyOnBlur to hide Save/Cancel footer and locks Save/applyPropertyChanges in readOnly mode', () => {
+    renderWithProviders(
+      <CommonPropertiesWrapper
+        propertiesInfo={mockPropertiesInfo}
+        canvasController={mockCanvasController}
+        selectedOperator="chunker"
+        setIsDirty={mockSetIsDirty}
+        onClose={mockOnClose}
+        readOnly
+      />
+    );
+
+    expect(CommonProperties).toHaveBeenCalledWith(
+      expect.objectContaining({
+        propertiesConfig: {
+          containerType: 'Custom',
+          rightFlyout: true,
+          applyPropertiesWithoutEdit: true,
+          applyOnBlur: true,
+        },
+      }),
+      expect.anything()
+    );
+
+    const callbacks = getCallbacks();
+    const mockElyraPropsController = {
+      getPropertyValues: vi.fn(() => ({ chunk_size: 500 })),
+      setSaveButtonDisable: vi.fn(),
+    };
+
+    callbacks.controllerHandler(mockElyraPropsController);
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenCalledWith(true);
+
+    callbacks.propertyListener({});
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+
+    callbacks.applyPropertyChanges({ chunk_size: 500 }, { nodeId: 'node-1' });
+    expect(mockCanvasController.setNodeParameters).not.toHaveBeenCalled();
+    expect(mockSetIsDirty).not.toHaveBeenCalled();
+
+    // Renders a bottom Close button that closes the panel (no Save button)
+    const closeBtn = screen.getByRole('button', { name: 'Close' });
+    expect(closeBtn).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    fireEvent.click(closeBtn);
+    expect(mockOnClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not render the read-only bottom Close button in editable mode', () => {
+    renderWrapper();
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
   });
 });

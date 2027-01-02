@@ -17,7 +17,8 @@
  * @module ConditionBuilder
  */
 
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import {
   Button,
   Dropdown,
@@ -254,6 +255,7 @@ export function ConditionBuilder({
   // ── Condition mutations ──────────────────────────────────────────────────
 
   const addCondition = (): void => {
+    if (isReadOnlyMode) { return; }
     onChange({
       conditions: [
         ...conditions,
@@ -264,6 +266,7 @@ export function ConditionBuilder({
   };
 
   const removeCondition = (idx: number): void => {
+    if (isReadOnlyMode) { return; }
     const removed = conditions[idx];
     if (!removed) {return;}
     onChange({
@@ -283,6 +286,7 @@ export function ConditionBuilder({
    * disappears as soon as the user starts editing.
    */
   const updateCondition = (conditionId: string, updates: Partial<Condition>): void => {
+    if (isReadOnlyMode) { return; }
     const updated = conditions.map((c) => {
       if (c.id !== conditionId) {return c;}
       const next = { ...c, ...updates };
@@ -397,6 +401,7 @@ export function ConditionBuilder({
               allowEmpty
               hideSteppers={false}
               size="md"
+              disabled={isReadOnlyMode}
               onChange={(_e: unknown, { value: newV1 }: { value: string | number }) => {
                 updateCondition(condition.id, { value: `${String(newV1 ?? '')},${v2}` });
               }}
@@ -410,6 +415,7 @@ export function ConditionBuilder({
               allowEmpty
               hideSteppers={false}
               size="md"
+              disabled={isReadOnlyMode}
               onChange={(_e: unknown, { value: newV2 }: { value: string | number }) => {
                 updateCondition(condition.id, { value: `${v1},${String(newV2 ?? '')}` });
               }}
@@ -427,6 +433,7 @@ export function ConditionBuilder({
           allowEmpty
           hideSteppers={false}
           size="md"
+          disabled={isReadOnlyMode}
           onChange={(_e: unknown, { value: newVal }: { value: string | number }) => {
             updateCondition(condition.id, { value: String(newVal ?? '') });
           }}
@@ -639,6 +646,7 @@ export function ConditionBuilder({
             valueSelected={logicalOperator}
             className={styles.equalColumns}
             onChange={(val: string | number | undefined) => {
+              if (isReadOnlyMode) { return; }
               onChange({ conditions: [...conditions], logicalOperator: String(val ?? LOGICAL.AND) });
             }}
           >

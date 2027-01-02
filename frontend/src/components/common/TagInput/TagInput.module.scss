@@ -20,3 +20,10 @@
   gap: $spacing-02;
   margin-bottom: $spacing-03;
 }
+
+.readOnlyEmpty {
+  @include type-style('body-compact-01');
+  color: $text-secondary;
+  padding-top: $spacing-02;
+  user-select: text;
+}

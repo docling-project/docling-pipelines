@@ -29,4 +29,8 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CommonPropertiesPanel.configurationPlaceholder',
     defaultMessage: 'Configuration parameters will be displayed here',
   },
+  readOnlyDefaultReason: {
+    id: 'src.components.PropertiesPanel.CommonPropertiesPanel.readOnlyDefaultReason',
+    defaultMessage: 'You do not have permission to edit this flow.',
+  },
 });

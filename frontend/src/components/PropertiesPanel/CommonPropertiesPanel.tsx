@@ -61,6 +61,7 @@ import {
   VectorDBPanelBody,
 } from './CustomPanels';
 import { InputFeaturesTab, OutputFeaturesTab } from './FeatureTabs';
+import { PropertiesPanelProvider } from './PropertiesPanelContext';
 import type { NodeFeatureMap } from '@/utils/fetchNodeFeatures';
 import type { ElyraAppData, ElyraController, FeatureAttributes } from '@/types';
 import styles from './CommonPropertiesPanel.module.scss';
@@ -127,6 +128,11 @@ export function CommonPropertiesPanel({
   const nodeFeatureMap: NodeFeatureMap = appData.nodeFeatureMap ?? {};
   const featuresLoading: boolean = appData.featuresLoading === true;
   const isReadOnly: boolean = appData.readOnly === true;
+  const resolvedReadOnlyReason: string | null = isReadOnly
+    ? (typeof appData.readOnlyReason === 'string' && appData.readOnlyReason.trim().length > 0
+        ? appData.readOnlyReason
+        : intl.formatMessage(messages.readOnlyDefaultReason))
+    : null;
   const currentNodeFeatures = nodeFeatureMap[currentNodeId] ?? { input_features: {}, output_features: {} };
 
   const metadata = getOperatorLabel(operatorName);
@@ -141,6 +147,9 @@ export function CommonPropertiesPanel({
   const displayLabelInputRef = useRef<HTMLInputElement>(null);
 
   const handleEditLabel = (): void => {
+    if (isReadOnly) {
+      return;
+    }
     setIsEditingLabel(true);
     setTimeout(() => {
       displayLabelInputRef.current?.focus();
@@ -148,6 +157,9 @@ export function CommonPropertiesPanel({
   };
 
   const handleLabelChange = (e: ChangeEvent<HTMLInputElement>): void => {
+    if (isReadOnly) {
+      return;
+    }
     const newValue = e.target.value;
     controller?.updatePropertyValue({ name: PROPERTIES_PANEL_CONSTANTS.DISPLAY_LABEL_PROPERTY }, newValue);
   };
@@ -230,53 +242,51 @@ export function CommonPropertiesPanel({
       <div className={styles.nodeDescription}>{metadata.description}</div>
 
       {/* Configuration / Input / Output tabs */}
-      <Tabs
-        selectedIndex={selectedTab}
-        onChange={({ selectedIndex }): void => {
-          setSelectedTab(selectedIndex);
-        }}
-      >
-        <TabList aria-label={intl.formatMessage(messages.tabsAriaLabel)}>
-          <Tab>{intl.formatMessage(messages.configurationTab)}</Tab>
-          <Tab>{intl.formatMessage(messages.inputTab)}</Tab>
-          <Tab>{intl.formatMessage(messages.outputTab)}</Tab>
-        </TabList>
-        <TabPanels>
-          <TabPanel>
-            <div className={styles.tabContent}>
-              {ConfigureComponent && controller ? (
-                <fieldset
-                  disabled={isReadOnly}
-                  style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
-                >
+      <PropertiesPanelProvider readOnly={isReadOnly} readOnlyReason={resolvedReadOnlyReason}>
+        <Tabs
+          selectedIndex={selectedTab}
+          onChange={({ selectedIndex }): void => {
+            setSelectedTab(selectedIndex);
+          }}
+        >
+          <TabList aria-label={intl.formatMessage(messages.tabsAriaLabel)}>
+            <Tab>{intl.formatMessage(messages.configurationTab)}</Tab>
+            <Tab>{intl.formatMessage(messages.inputTab)}</Tab>
+            <Tab>{intl.formatMessage(messages.outputTab)}</Tab>
+          </TabList>
+          <TabPanels>
+            <TabPanel>
+              <div className={styles.tabContent}>
+                {ConfigureComponent && controller ? (
                   <ConfigureComponent key={currentNodeId} controller={controller} />
-                </fieldset>
-              ) : (
-                <p className={styles.configurationLabel}>
-                  {intl.formatMessage(messages.configurationPlaceholder)}
-                </p>
-              )}
-            </div>
-          </TabPanel>
-          <TabPanel>
-            <InputFeaturesTab
-              nodeId={currentNodeId}
-              inputFeatures={inputFeatures}
-              pipelineNodes={nodes}
-              isLoading={featuresLoading}
-            />
-          </TabPanel>
-          <TabPanel>
-            <OutputFeaturesTab
-              nodeId={currentNodeId}
-              outputFeatures={outputFeatures}
-              pipelineNodes={nodes}
-              isLoading={featuresLoading}
-              controller={controller}
-            />
-          </TabPanel>
-        </TabPanels>
-      </Tabs>
+                ) : (
+                  <p className={styles.configurationLabel}>
+                    {intl.formatMessage(messages.configurationPlaceholder)}
+                  </p>
+                )}
+              </div>
+            </TabPanel>
+            <TabPanel>
+              <InputFeaturesTab
+                nodeId={currentNodeId}
+                inputFeatures={inputFeatures}
+                pipelineNodes={nodes}
+                isLoading={featuresLoading}
+              />
+            </TabPanel>
+            <TabPanel>
+              <OutputFeaturesTab
+                nodeId={currentNodeId}
+                outputFeatures={outputFeatures}
+                pipelineNodes={nodes}
+                isLoading={featuresLoading}
+                controller={controller}
+                readOnly={isReadOnly}
+              />
+            </TabPanel>
+          </TabPanels>
+        </Tabs>
+      </PropertiesPanelProvider>
     </div>
   );
 }

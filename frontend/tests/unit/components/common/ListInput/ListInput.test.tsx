@@ -189,4 +189,67 @@ describe('ListInput', () => {
     renderListInput({ items: [{ bad: 1 } as unknown as string] });
     expect(screen.getByText('{"bad":1}')).toBeDefined();
   });
+
+  it('disabled locks input, Add, and row Remove buttons while keeping pagination interactive', () => {
+    const onChange = vi.fn();
+    renderListInput({
+      items: ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'],
+      onChange,
+      disabled: true,
+    });
+
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    expect(input.disabled).toBe(true);
+    expect(screen.getByRole('button', { name: /add/i })).toHaveProperty('disabled', true);
+    for (const btn of screen.getAllByRole('button', { name: 'Remove' })) {
+      expect(btn).toHaveProperty('disabled', true);
+    }
+
+    fireEvent.change(input, { target: { value: 'a7' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Pagination stays interactive in disabled mode
+    expect(screen.queryByText('a6')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /next page/i }));
+    expect(screen.getByText('a6')).toBeDefined();
+    expect(screen.queryByText('a1')).toBeNull();
+  });
+
+  it('readOnly hides input, Add, and Remove buttons while keeping table pagination interactive', () => {
+    renderListInput({
+      items: ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'],
+      readOnly: true,
+    });
+
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /add/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(screen.getByText('a1')).toBeDefined();
+    expect(screen.queryByText('a6')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /next page/i }));
+    expect(screen.getByText('a6')).toBeDefined();
+  });
+
+  it('readOnly renders "-" when items is empty', () => {
+    renderListInput({ items: [], readOnly: true });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText('-')).toBeDefined();
+  });
+
+  it('readOnly redacts URL credentials and masks sensitive fields in object items', () => {
+    renderListInput({
+      items: [
+        'https://user:pass@storage.example.com/bucket', // pragma: allowlist secret
+        { endpoint: 'https://example.com', apiKey: 'raw-key-123' } as unknown as string, // pragma: allowlist secret
+      ],
+      readOnly: true,
+    });
+
+    expect(screen.getByText('https://••••••••@storage.example.com/bucket')).toBeDefined();
+    expect(screen.getByText('{"endpoint":"https://example.com","apiKey":"••••••••"}')).toBeDefined();
+    expect(document.body.textContent).not.toContain('user:pass');
+    expect(document.body.textContent).not.toContain('raw-key-123');
+  });
 });

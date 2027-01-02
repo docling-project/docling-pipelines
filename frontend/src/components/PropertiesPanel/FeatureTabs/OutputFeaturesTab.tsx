@@ -9,7 +9,8 @@
  * Both views share the same featureSelections state — checkboxes are always in sync.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Checkbox, DefinitionTooltip } from '@carbon/react';
 import { Maximize } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';
@@ -31,6 +32,7 @@ interface OutputFeaturesTabProps {
   isLoading: boolean;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   controller: any;
+  readOnly?: boolean;
 }
 
 export function OutputFeaturesTab({
@@ -39,6 +41,7 @@ export function OutputFeaturesTab({
   pipelineNodes,
   isLoading,
   controller,
+  readOnly = false,
 }: OutputFeaturesTabProps): React.JSX.Element {
   const intl = useIntl();
   const [featureSelections, setFeatureSelections] = useState<Record<string, boolean>>({});
@@ -106,6 +109,9 @@ export function OutputFeaturesTab({
   }, [pipelineNodes]);
 
   const toggleFeature = useCallback((featureName: string): void => {
+    if (readOnly) {
+      return;
+    }
     setFeatureSelections((prev) => {
       const next = { ...prev, [featureName]: !(prev[featureName] ?? true) };
       const dropList = Object.keys(next).filter((key) => !next[key]);
@@ -113,7 +119,7 @@ export function OutputFeaturesTab({
       controller?.updatePropertyValue?.({ name: 'output_features_to_drop' }, dropList);
       return next;
     });
-  }, [controller]);
+  }, [controller, readOnly]);
 
   const rows = useMemo((): SharedDataTableRow[] => {
     const featureList = Object.values(outputFeatures);
@@ -189,14 +195,14 @@ export function OutputFeaturesTab({
           labelText={intl.formatMessage(messages.enableDownstreamUse, { name: featureName })}
           hideLabel
           checked={isMandatory || (featureSelections[featureName] ?? true)}
-          disabled={isMandatory}
-          onChange={() => { if (!isMandatory) { toggleFeature(featureName); } }}
+          disabled={isMandatory || readOnly}
+          onChange={() => { if (!isMandatory && !readOnly) { toggleFeature(featureName); } }}
         />
       );
     }
     return undefined;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [featureSelections, outputFeatures, intl]);
+  }, [featureSelections, outputFeatures, intl, readOnly]);
 
   // Stable renderCell for the expanded tearsheet — idPrefix 'modal' keeps checkbox IDs unique
   const renderCellTearsheet = useCallback((
@@ -219,14 +225,14 @@ export function OutputFeaturesTab({
           labelText={intl.formatMessage(messages.enableDownstreamUse, { name: featureName })}
           hideLabel
           checked={isMandatory || (featureSelections[featureName] ?? true)}
-          disabled={isMandatory}
-          onChange={() => { if (!isMandatory) { toggleFeature(featureName); } }}
+          disabled={isMandatory || readOnly}
+          onChange={() => { if (!isMandatory && !readOnly) { toggleFeature(featureName); } }}
         />
       );
     }
     return undefined;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [featureSelections, outputFeatures, intl]);
+  }, [featureSelections, outputFeatures, intl, readOnly]);
 
   return (
     <div className={styles.featuresTab}>
@@ -262,9 +268,9 @@ export function OutputFeaturesTab({
         open={isExpanded}
         onClose={() => { setIsExpanded(false); }}
         title={intl.formatMessage(messages.tearsheetTitle)}
-        primaryActionLabel={intl.formatMessage(messages.save)}
-        onPrimaryAction={() => { setIsExpanded(false); }}
-        secondaryActionLabel={intl.formatMessage(messages.cancel)}
+        primaryActionLabel={readOnly ? undefined : intl.formatMessage(messages.save)}
+        onPrimaryAction={readOnly ? undefined : () => { setIsExpanded(false); }}
+        secondaryActionLabel={intl.formatMessage(readOnly ? messages.close : messages.cancel)}
         onSecondaryAction={() => { setIsExpanded(false); }}
       >
         <div className={styles.tearsheetTableWrapper}>

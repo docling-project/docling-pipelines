@@ -28,6 +28,7 @@
 import { useEffect } from 'react';
 import type { ElyraAppData, ElyraController, ElyraPipelineFlowNode, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
+import { usePropertiesPanelReadOnly } from '@/components/PropertiesPanel/PropertiesPanelContext';
 import {
   CHUNKER_ATTRIBUTE,
   EXTRACT_ATTRIBUTE,
@@ -55,6 +56,7 @@ export function useProviderConfigDefaults(
   const { TEXT_EXTRACTION, ENTITY_EXTRACTION } = EXTRACT_ATTRIBUTE;
   const { SUMMARIZATION } = CHUNKER_ATTRIBUTE;
   const appData = (controller?.getAppData() ?? {}) as ElyraAppData;
+  const { readOnly } = usePropertiesPanelReadOnly(controller as ElyraController | undefined);
   const currentNodeId: string = appData.nodeId ?? '';
   const nodes: ElyraPipelineFlowNode[] = appData.pipelineFlow?.pipelines?.[0]?.nodes ?? [];
   const nodeOp: string = nodes.find((n) => n.id === currentNodeId)?.op ?? '';
@@ -142,7 +144,7 @@ export function useProviderConfigDefaults(
   };
 
   useEffect(() => {
-    if (!controller || !nodeOp || Object.keys(nodeAttributes).length === 0) {
+    if (readOnly || !controller || !nodeOp || Object.keys(nodeAttributes).length === 0) {
       return;
     }
 
@@ -173,6 +175,7 @@ export function useProviderConfigDefaults(
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- seed helpers close over controller; provider values below are the intended triggers
   }, [
+    readOnly,
     nodeOp,
     nodeAttributes,
     flatProvider,

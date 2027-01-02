@@ -157,6 +157,10 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CustomPanels.StorageOutput.stringCredentialsWarning',
     defaultMessage: 'A whole-object credentials reference is no longer supported. Set one vault:// reference per field in the provider fields below.',
   },
+  stringCredentialsWarningReadOnly: {
+    id: 'src.components.PropertiesPanel.CustomPanels.StorageOutput.stringCredentialsWarningReadOnly',
+    defaultMessage: 'This node uses a whole-object credentials vault reference, which is no longer supported. Contact the flow owner or an administrator to update it.',
+  },
   chunkSizeMb: {
     id: 'src.components.PropertiesPanel.CustomPanels.StorageOutput.chunkSizeMb',
     defaultMessage: 'Upload chunk size (MB)',

@@ -11,6 +11,7 @@ import { useIntl } from 'react-intl';
 import { Dropdown } from '@carbon/react';
 import type { MessageDescriptor } from 'react-intl';
 import { VaultInput } from '@/components/common';
+import { ReadOnlyFieldValue } from '../../../shared';
 import { messages, weaviateErrorMessages } from '../../VectorDB.messages';
 import {
   WEAVIATE_AUTH_TYPES,
@@ -31,7 +32,12 @@ const AUTH_TYPE_LABELS: Record<SelectableAuthType, MessageDescriptor> = {
 };
 const AUTH_TYPES = Object.keys(AUTH_TYPE_LABELS) as SelectableAuthType[];
 
-export function WeaviateAuthFields({ config, errors, onChange }: WeaviateFieldsProps): React.JSX.Element {
+export function WeaviateAuthFields({
+  config,
+  errors,
+  onChange,
+  readOnly = false,
+}: WeaviateFieldsProps): React.JSX.Element {
   const intl = useIntl();
   const authType = getAuthType(config);
   // Keep unsupported stored methods unselected without silently changing the configuration.
@@ -44,23 +50,36 @@ export function WeaviateAuthFields({ config, errors, onChange }: WeaviateFieldsP
   return (
     <div className={common.accordionContent}>
       <div className={common.formField}>
-        <Dropdown
-          id={WEAVIATE_AUTH_TYPE_FIELD_ID}
-          label={intl.formatMessage(messages.selectMethod)}
-          titleText={intl.formatMessage(messages.authMethod)}
-          invalid={storedCredentialsInvalid}
-          invalidText={intl.formatMessage(messages.weaviateErrorStoredCredentials)}
-          items={AUTH_TYPES}
-          itemToString={(item: SelectableAuthType | null) =>
-            item ? intl.formatMessage(AUTH_TYPE_LABELS[item]) : ''
-          }
-          selectedItem={selectedAuthType}
-          onChange={({ selectedItem }: { selectedItem?: SelectableAuthType | null }) => {
-            if (selectedItem) {
-              onChange(switchAuthType(config, selectedItem));
+        {readOnly ? (
+          <>
+            <div className={common.labelWithTooltip}>
+              <span>{intl.formatMessage(messages.authMethod)}</span>
+            </div>
+            <ReadOnlyFieldValue
+              id={WEAVIATE_AUTH_TYPE_FIELD_ID}
+              value={selectedAuthType ? intl.formatMessage(AUTH_TYPE_LABELS[selectedAuthType]) : ''}
+            />
+          </>
+        ) : (
+          <Dropdown
+            id={WEAVIATE_AUTH_TYPE_FIELD_ID}
+            label={intl.formatMessage(messages.selectMethod)}
+            titleText={intl.formatMessage(messages.authMethod)}
+            invalid={storedCredentialsInvalid}
+            invalidText={intl.formatMessage(messages.weaviateErrorStoredCredentials)}
+            items={AUTH_TYPES}
+            itemToString={(item: SelectableAuthType | null) =>
+              item ? intl.formatMessage(AUTH_TYPE_LABELS[item]) : ''
             }
-          }}
-        />
+            selectedItem={selectedAuthType}
+            onChange={({ selectedItem }: { selectedItem?: SelectableAuthType | null }) => {
+              if (readOnly) { return; }
+              if (selectedItem) {
+                onChange(switchAuthType(config, selectedItem));
+              }
+            }}
+          />
+        )}
       </div>
 
       {field && (
@@ -70,7 +89,11 @@ export function WeaviateAuthFields({ config, errors, onChange }: WeaviateFieldsP
             id={WEAVIATE_FIELD_IDS[field]}
             labelText={intl.formatMessage(AUTH_TYPE_LABELS[field])}
             value={typeof credential === 'string' ? credential : ''}
-            onChange={(value: string) => { onChange({ ...config, [field]: value }); }}
+            readOnly={readOnly}
+            onChange={(value: string) => {
+              if (readOnly) { return; }
+              onChange({ ...config, [field]: value });
+            }}
             invalid={credentialError !== undefined}
             invalidText={credentialError ? intl.formatMessage(weaviateErrorMessages[credentialError]) : undefined}
           />
