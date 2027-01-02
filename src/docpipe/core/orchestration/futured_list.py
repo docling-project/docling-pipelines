@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Thread-safe future list for collecting parallel operator execution results."""
 
 from typing import Annotated, Any, Self
@@ -7,13 +10,15 @@ from pydantic import BaseModel, Field
 
 
 class _CountedTaskFuture(BaseModel):
+    """Hold a task future until its remaining reads are exhausted."""
+
     _future: PrefectFuture[Any] | None
     _count: Annotated[int, Field(ge=0)]
 
     def __init__(self, future, count):
         self._future = None  # predeclare attributes
         self._count = 0
-        self.set(future, count)
+        self.set(future=future, count=count)
 
     def get_future(self):
         """Get future."""
@@ -35,7 +40,7 @@ class _CountedTaskFuture(BaseModel):
 
 
 class FuturedList:
-    """Futuredlist."""
+    """Store counted futures in fixed-size slots."""
 
     def __init__(self, items_with_counts):
         self.items = [_CountedTaskFuture(future, count) for future, count in items_with_counts]
@@ -47,19 +52,19 @@ class FuturedList:
         """
         return cls(items_with_counts=[(None, 0) for _ in range(size)])
 
-    def get_future(self, index):
-        """Get future."""
+    def _entry(self, index: int) -> _CountedTaskFuture:
+        """Resolve a slot without allowing negative indices or appending."""
         if 0 <= index < len(self.items):
-            return self.items[index].get_future()
+            return self.items[index]
         raise IndexError(f"Index out of range, given {index=} the list size is {len(self)}")
 
+    def get_future(self, index):
+        """Return the future for an existing slot, or None if empty."""
+        return self._entry(index=index).get_future()
+
     def set_entry(self, index, future, count):
-        """Set entry."""
-        if 0 <= index < len(self.items):
-            self.items[index].set(future, count)
-        else:
-            # we don't allow appending
-            raise IndexError("Index out of range")
+        """Set the future and remaining use count for an existing slot."""
+        self._entry(index=index).set(future=future, count=count)
 
     def __repr__(self):
         return f"FuturedList({self.items})"
